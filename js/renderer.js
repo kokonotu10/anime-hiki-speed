@@ -1,8 +1,13 @@
 /**
  * アニメ引き速度検証ツール — Canvas 2D 描画エンジン
  *
- * - 背景：右→左へ流れるシームレスループのグリッド（距離 = bgFrame * pxPerFrame のみから算出）
- * - 球体：地面に接地し、滑りなく転がる模様付きの球（角度 = modelFrame * pxPerFrame / 半径）
+ * - 背景：進む向きと逆に流れるシームレスループのグリッド（距離 = bgFrame * pxPerFrame * 向き符号）
+ * - 被写体：地面に接地して滑りなく転がる球、または歩き・走りの人形（js/figure.js）を
+ *   subject（'ball' | 'walk' | 'run'）で切り替えて描く。人形の姿勢は既存の modelFrame の式の
+ *   出力から computeFigurePose で決める（描画側でコマを数えない）。
+ * - 進む向き direction（'right-to-left' | 'left-to-right'）：引き量の大きさは同じで符号だけ変わる。
+ *   指定なし・不正値は 'left-to-right'（第1段階と同じ挙動）。アプリ全体の初期向き（右→左）は
+ *   単一状態ストアの既定値で、結合チケットが明示的に渡す。
  * - HUD：fps・コマ打ち・フレーム番号・引き量を表示
  *
  * 計算部分は純粋関数。描画は渡された 2D コンテキストにのみ行い、save/restore を必ず釣り合わせる。
@@ -16,6 +21,17 @@ import {
   GROUND_Y_PX,
 } from './constants.js?v=1.0';
 import { formatMetric } from './units.js?v=1.0';
+import {
+  computeFigurePose,
+  getFigurePainter,
+  DEFAULT_FRAMES_PER_STEP,
+} from './figure.js?v=1.0';
+
+/** 被写体の種類の有効値（js/state.js の VALID_SUBJECT_TYPES と同じ値） */
+const VALID_SUBJECTS = Object.freeze(['ball', 'walk', 'run']);
+
+/** 進む向きの有効値（js/state.js の VALID_DIRECTIONS と同じ値） */
+const VALID_DIRECTIONS = Object.freeze(['right-to-left', 'left-to-right']);
 
 /** 細縦グリッドの間隔（px・1920px を 16 等分） */
 export const GRID_MINOR_STEP_PX = 120;
@@ -87,6 +103,26 @@ function finiteOr(value, fallback) {
  */
 function positiveOr(value, fallback) {
   return isFiniteNumber(value) && value > 0 ? value : fallback;
+}
+
+/**
+ * 正の整数かどうか（1歩のコマ数の検証用）。
+ * @param {unknown} value
+ * @returns {boolean}
+ */
+function isPositiveInteger(value) {
+  return typeof value === 'number' && Number.isInteger(value) && value > 0;
+}
+
+/**
+ * 1歩のコマ数を解決する。正の整数以外は種類ごとの既定値（歩き12・走り6）。
+ * 範囲のクランプは単一状態ストアの役割（ここでは有効なコマ数だけを保証する）。
+ * @param {'walk' | 'run'} kind
+ * @param {unknown} value
+ * @returns {number}
+ */
+function resolveFramesPerStep(kind, value) {
+  return isPositiveInteger(value) ? value : DEFAULT_FRAMES_PER_STEP[kind];
 }
 
 /**
@@ -411,10 +447,22 @@ function drawHud(ctx, p) {
 
 /**
  * 1 フレームを描画し、描画計算サマリを返す。ctx が無ければ何もせず null。
+ *
+ * params の被写体・向き（結合チケットが単一状態ストアから渡す。キー名の案は PR 説明）：
+ * - subject: 'ball' | 'walk' | 'run'（省略・不正値は 'ball'）
+ * - direction: 'right-to-left' | 'left-to-right'（省略・不正値は 'left-to-right'）
+ * - framesPerStep: 1歩にかかるコマ数（正の整数。省略・不正値は歩き12・走り6。球では使わない）
+ *
+ * サマリは球のとき第1段階と同じ 5 フィールド。人形のとき人形の姿勢情報を加える。
+ *
  * @param {CanvasRenderingContext2D | null | undefined} ctx
  * @param {object} [params]
  * @returns {{ bgOffsetMinorPx: number, bgOffsetMajorPx: number, sphereAngleRad: number,
- *   sphereCenterX: number, sphereCenterY: number } | null}
+ *   sphereCenterX: number, sphereCenterY: number } |
+ *   { bgOffsetMinorPx: number, bgOffsetMajorPx: number, sphereAngleRad: number,
+ *   sphereCenterX: number, sphereCenterY: number, subject: 'walk' | 'run',
+ *   direction: 'right-to-left' | 'left-to-right', facingSign: number,
+ *   figurePose: object | null, figureFramesPerStep: number } | null}
  */
 export function renderFrame(ctx, params = {}) {
   if (!ctx) return null;
@@ -428,12 +476,25 @@ export function renderFrame(ctx, params = {}) {
   const showGrid = p.showGrid !== false;
   const showHud = p.showHud !== false;
 
-  // 移動量は bgFrame * pxPerFrame のみから算出し、周期でラップする
-  const bgDistancePx = bgFrame * pxPerFrame;
+  // 被写体の種類・進む向き（大きさは向きで変わらず、符号だけ変わる）
+  const subject = VALID_SUBJECTS.includes(p.subject) ? p.subject : 'ball';
+  const direction = VALID_DIRECTIONS.includes(p.direction) ? p.direction : 'left-to-right';
+  const facingSign = direction === 'right-to-left' ? -1 : 1;
+
+  // 人形の姿勢（球と同じく、既存の modelFrame の式の出力からだけ決める）
+  const figureFramesPerStep =
+    subject === 'ball' ? 0 : resolveFramesPerStep(subject, p.framesPerStep);
+  const figurePose =
+    subject === 'ball' ? null : computeFigurePose(subject, figureFramesPerStep, modelFrame);
+
+  // 移動量は bgFrame * pxPerFrame に向きの符号だけ付け、周期でラップする
+  // （右→左へ進む＝背景は左→右へ流れ、球は左へ転がる回転）
+  const bgDistancePx = bgFrame * pxPerFrame * facingSign;
   const bgOffsetMinorPx = computeLoopOffset(bgDistancePx, GRID_MINOR_STEP_PX);
   const bgOffsetMajorPx = computeLoopOffset(bgDistancePx, GRID_MAJOR_STEP_PX);
-  const sphereAngleRad = computeSphereRotationRad(modelFrame, pxPerFrame, SPHERE_RADIUS_PX);
-  const sphereCenterX = width * 0.5;
+  const sphereAngleRad =
+    computeSphereRotationRad(modelFrame, pxPerFrame, SPHERE_RADIUS_PX) * facingSign;
+  const subjectCenterX = width * 0.5;
   const sphereCenterY = GROUND_Y_PX - SPHERE_RADIUS_PX;
 
   ctx.save();
@@ -441,8 +502,20 @@ export function renderFrame(ctx, params = {}) {
     ctx.setTransform?.(1, 0, 0, 1, 0, 0);
     ctx.globalAlpha = 1;
     drawBackground(ctx, width, height, bgDistancePx, showGrid);
-    drawGround(ctx, width, height, bgDistancePx, sphereCenterX);
-    drawSphere(ctx, sphereCenterX, sphereCenterY, SPHERE_RADIUS_PX, sphereAngleRad);
+    drawGround(ctx, width, height, bgDistancePx, subjectCenterX);
+    if (subject === 'ball') {
+      drawSphere(ctx, subjectCenterX, sphereCenterY, SPHERE_RADIUS_PX, sphereAngleRad);
+    } else if (figurePose) {
+      const painter = getFigurePainter(subject);
+      if (painter) {
+        painter(ctx, {
+          pose: figurePose,
+          anchorX: subjectCenterX,
+          groundY: GROUND_Y_PX,
+          facingSign,
+        });
+      }
+    }
     if (showHud) {
       drawHud(ctx, {
         frame: p.frame,
@@ -461,7 +534,21 @@ export function renderFrame(ctx, params = {}) {
     ctx.restore();
   }
 
-  return { bgOffsetMinorPx, bgOffsetMajorPx, sphereAngleRad, sphereCenterX, sphereCenterY };
+  if (subject === 'ball') {
+    return { bgOffsetMinorPx, bgOffsetMajorPx, sphereAngleRad, sphereCenterX: subjectCenterX, sphereCenterY };
+  }
+  return {
+    bgOffsetMinorPx,
+    bgOffsetMajorPx,
+    sphereAngleRad: 0, // 人形モードでは球を描かない
+    sphereCenterX: subjectCenterX,
+    sphereCenterY,
+    subject,
+    direction,
+    facingSign,
+    figurePose,
+    figureFramesPerStep,
+  };
 }
 
 /**

@@ -17,6 +17,14 @@ import {
   createRenderer,
 } from '../js/renderer.js?v=1.0';
 
+import { computeModelFrame } from '../js/clock.js?v=1.0';
+import {
+  FIGURE_STRIDE_PX,
+  computeFigurePose,
+  registerFigurePainter,
+  resetFigurePainters,
+} from '../js/figure.js?v=1.0';
+
 /**
  * Canvas 2D コンテキストのモック。呼ばれたメソッドとプロパティ代入をすべて記録する。
  */
@@ -435,4 +443,305 @@ test('例外安全: 例外の後も同じ ctx で正常に描画できる（状�
   const summary = renderFrame(ctx, FULL_PARAMS);
   assert.equal(summary.sphereAngleRad, computeSphereRotationRad(9, 37.8));
   assertBalanced(ctx, '2 回目の描画後');
+});
+
+// ---------------------------------------------------------------------------
+// 進む向き（修正1 チケットC: 右→左 ／ 左→右。大きさは同じで符号だけ変わる）
+// ---------------------------------------------------------------------------
+
+test('向き: 省略・不正値は左→右進行（第1段階と同じ挙動）', () => {
+  const params = { bgFrame: 3, modelFrame: 5, pxPerFrame: 25 };
+  const omitted = renderFrame(createMockContext(), params);
+  const l2r = renderFrame(createMockContext(), { ...params, direction: 'left-to-right' });
+  const invalid = renderFrame(createMockContext(), { ...params, direction: 'no-such-direction' });
+  assert.deepEqual(omitted, l2r);
+  assert.deepEqual(omitted, invalid);
+  assert.equal(l2r.bgOffsetMinorPx, computeLoopOffset(3 * 25, GRID_MINOR_STEP_PX));
+});
+
+test('向き: 右→左へ進むと背景は左→右へ流れる（オフセットが周期の補数に反転）', () => {
+  const px = 25;
+  const l2r = renderFrame(createMockContext(), { bgFrame: 3, modelFrame: 1, pxPerFrame: px });
+  const r2l = renderFrame(createMockContext(), {
+    bgFrame: 3,
+    modelFrame: 1,
+    pxPerFrame: px,
+    direction: 'right-to-left',
+  });
+  const distance = 3 * px; // 75
+  assert.equal(l2r.bgOffsetMinorPx, computeLoopOffset(distance, GRID_MINOR_STEP_PX));
+  assert.equal(r2l.bgOffsetMinorPx, computeLoopOffset(-distance, GRID_MINOR_STEP_PX));
+  assert.equal(l2r.bgOffsetMajorPx, computeLoopOffset(distance, GRID_MAJOR_STEP_PX));
+  assert.equal(r2l.bgOffsetMajorPx, computeLoopOffset(-distance, GRID_MAJOR_STEP_PX));
+  // 引き量の大きさは同じで符号だけ変わる → 補数の和が周期になる
+  assert.equal(r2l.bgOffsetMinorPx + l2r.bgOffsetMinorPx, GRID_MINOR_STEP_PX);
+  assert.equal(r2l.bgOffsetMajorPx + l2r.bgOffsetMajorPx, GRID_MAJOR_STEP_PX);
+
+  // 距離が周期の整数倍のときはどちらの向きも 0（符号だけの差が出ない）
+  const mulL2r = renderFrame(createMockContext(), { bgFrame: 3, modelFrame: 0, pxPerFrame: 40 });
+  const mulR2l = renderFrame(createMockContext(), {
+    bgFrame: 3,
+    modelFrame: 0,
+    pxPerFrame: 40,
+    direction: 'right-to-left',
+  });
+  assert.ok(Object.is(mulL2r.bgOffsetMinorPx, 0));
+  assert.ok(Object.is(mulR2l.bgOffsetMinorPx, 0));
+});
+
+test('向き: 右→左へ進むと球は左へ転がる（回転角が反転する）', () => {
+  const base = { bgFrame: 1, modelFrame: 2, pxPerFrame: 30 };
+  const l2r = renderFrame(createMockContext(), base);
+  const r2l = renderFrame(createMockContext(), { ...base, direction: 'right-to-left' });
+  const expected = computeSphereRotationRad(2, 30);
+  assert.equal(l2r.sphereAngleRad, expected);
+  assert.equal(r2l.sphereAngleRad, -expected);
+  assert.equal(r2l.sphereAngleRad + l2r.sphereAngleRad, 0);
+  // ctx の rotate にも符号が反映される
+  const ctxR2l = createMockContext();
+  const summaryR2l = renderFrame(ctxR2l, { ...base, direction: 'right-to-left' });
+  assert.ok(callsOf(ctxR2l, 'rotate').some((c) => c.args[0] === summaryR2l.sphereAngleRad));
+  assert.ok(summaryR2l.sphereAngleRad < 0, '左へ転がる回転は負（反時計回り）');
+  const ctxL2r = createMockContext();
+  const summaryL2r = renderFrame(ctxL2r, base);
+  assert.ok(summaryL2r.sphereAngleRad > 0, '右へ転がる回転は正（時計回り）');
+});
+
+// ---------------------------------------------------------------------------
+// 被写体の切り替え（球／歩き／走り）と人形の姿勢
+// ---------------------------------------------------------------------------
+
+test('被写体: 球／歩き／走りを切り替えられる。球のサマリ契約は変わらない', () => {
+  const base = { bgFrame: 2, modelFrame: 7, pxPerFrame: 20, showHud: false };
+  const ball = renderFrame(createMockContext(), base);
+  const walk = renderFrame(createMockContext(), { ...base, subject: 'walk' });
+  const run = renderFrame(createMockContext(), { ...base, subject: 'run' });
+
+  // 球（既定）は第1段階と同じ 5 フィールドのみ
+  assert.deepEqual(
+    Object.keys(ball).sort(),
+    ['bgOffsetMajorPx', 'bgOffsetMinorPx', 'sphereAngleRad', 'sphereCenterX', 'sphereCenterY'],
+  );
+  assert.ok(ball.sphereAngleRad !== 0);
+
+  // 歩き・走りは姿勢を持ち、球は描かない
+  assert.equal(walk.subject, 'walk');
+  assert.equal(walk.sphereAngleRad, 0);
+  assert.equal(walk.figureFramesPerStep, 12);
+  assert.deepEqual(walk.figurePose, computeFigurePose('walk', 12, 7));
+  assert.equal(run.subject, 'run');
+  assert.equal(run.figureFramesPerStep, 6);
+  assert.deepEqual(run.figurePose, computeFigurePose('run', 6, 7));
+
+  // 被写体を切り替えても背景は同じ（背景は subject と独立）
+  assert.equal(walk.bgOffsetMinorPx, ball.bgOffsetMinorPx);
+  assert.equal(run.bgOffsetMinorPx, ball.bgOffsetMinorPx);
+
+  // 人形の描画は translate+scale で左右反転し、球の回転（rotate）はない
+  const ctxWalk = createMockContext();
+  renderFrame(ctxWalk, { ...base, subject: 'walk', direction: 'right-to-left' });
+  assert.ok(callsOf(ctxWalk, 'scale').some((c) => c.args[0] === -1 && c.args[1] === -1));
+  assert.equal(count(ctxWalk, 'rotate'), 0);
+  const ctxBall = createMockContext();
+  renderFrame(ctxBall, base);
+  assert.ok(count(ctxBall, 'rotate') >= 1);
+  assert.equal(count(ctxBall, 'scale'), 0);
+});
+
+test('被写体: 不正な subject は球へフォールバックする', () => {
+  for (const bad of ['Walk', 'ball ', 'sphere', 1, 0, null, undefined, NaN, {}, [], true]) {
+    const s = renderFrame(createMockContext(), { subject: bad, bgFrame: 1, modelFrame: 1, pxPerFrame: 10 });
+    assert.deepEqual(
+      Object.keys(s).sort(),
+      ['bgOffsetMajorPx', 'bgOffsetMinorPx', 'sphereAngleRad', 'sphereCenterX', 'sphereCenterY'],
+      `subject=${String(bad)}`,
+    );
+  }
+});
+
+test('人形: 1歩のコマ数を受け取り、不正値は既定（歩き12・走り6）', () => {
+  const base = { subject: 'walk', modelFrame: 5, bgFrame: 1, pxPerFrame: 15, showHud: false };
+  const withEight = renderFrame(createMockContext(), { ...base, framesPerStep: 8 });
+  assert.equal(withEight.figureFramesPerStep, 8);
+  assert.deepEqual(withEight.figurePose, computeFigurePose('walk', 8, 5));
+
+  for (const bad of [0, -3, 2.5, NaN, Infinity, '8', null, undefined, {}, []]) {
+    const s = renderFrame(createMockContext(), { ...base, framesPerStep: bad });
+    assert.equal(s.figureFramesPerStep, 12, `framesPerStep=${String(bad)}`);
+    assert.deepEqual(s.figurePose, computeFigurePose('walk', 12, 5));
+  }
+  const runBase = { ...base, subject: 'run' };
+  for (const bad of [NaN, null, 3.5, 'x']) {
+    assert.equal(
+      renderFrame(createMockContext(), { ...runBase, framesPerStep: bad }).figureFramesPerStep,
+      6,
+    );
+  }
+});
+
+test('人形: 姿勢は既存の modelFrame の式どおり（コマ打ちで段になる）', () => {
+  // kmodel=2 のとき display frame n → modelFrame = floor((n + offset) / 2) * 2（既存の式）
+  for (const [frame, offset] of [[0, 0], [1, 0], [2, 0], [3, 0], [1, 1], [3, 1]]) {
+    const modelFrame = computeModelFrame(frame, 2, offset);
+    const s = renderFrame(createMockContext(), {
+      subject: 'walk',
+      framesPerStep: 4,
+      modelFrame,
+      frame,
+      modelOffset: offset,
+      showHud: false,
+    });
+    assert.deepEqual(s.figurePose, computeFigurePose('walk', 4, modelFrame),
+      `frame=${frame} offset=${offset}`);
+  }
+
+  // modelFrame が 1 進むと接地足は「歩幅 ÷ 1歩のコマ数」ぶん後退する（4コマ歩き）
+  const a = renderFrame(createMockContext(), {
+    subject: 'walk', framesPerStep: 4, modelFrame: 0, showHud: false,
+  });
+  const b = renderFrame(createMockContext(), {
+    subject: 'walk', framesPerStep: 4, modelFrame: 1, showHud: false,
+  });
+  const retreat = FIGURE_STRIDE_PX.walk / 4;
+  assert.ok(
+    Math.abs(b.figurePose.legs.right.foot.x - a.figurePose.legs.right.foot.x + retreat) < 1e-9,
+  );
+
+  // コマ打ち3（kmodel=3）でも modelFrame が同じなら姿勢は同じ
+  const k3 = computeModelFrame(4, 3, 0);
+  assert.deepEqual(
+    renderFrame(createMockContext(), { subject: 'run', framesPerStep: 6, modelFrame: k3, showHud: false }).figurePose,
+    computeFigurePose('run', 6, k3),
+  );
+});
+
+test('人形: bgFrame を動かしても姿勢は変わらない（bg/model は独立）', () => {
+  const base = { subject: 'walk', framesPerStep: 12, modelFrame: 3, pxPerFrame: 33.5, showHud: false };
+  const a = renderFrame(createMockContext(), base);
+  const b = renderFrame(createMockContext(), { ...base, bgFrame: 999 });
+  assert.deepEqual(a.figurePose, b.figurePose);
+  assert.notEqual(a.bgOffsetMinorPx, b.bgOffsetMinorPx);
+});
+
+test('人形: 向きで figurePose は変わらず、反転は facingSign だけ', () => {
+  const base = { subject: 'run', modelFrame: 3, bgFrame: 1, pxPerFrame: 10, showHud: false };
+  const r2l = renderFrame(createMockContext(), { ...base, direction: 'right-to-left' });
+  const l2r = renderFrame(createMockContext(), { ...base, direction: 'left-to-right' });
+  assert.equal(r2l.direction, 'right-to-left');
+  assert.equal(r2l.facingSign, -1);
+  assert.equal(l2r.direction, 'left-to-right');
+  assert.equal(l2r.facingSign, 1);
+  assert.deepEqual(r2l.figurePose, l2r.figurePose);
+  // 背景は向きで反転（大きさは同じ）
+  assert.equal(r2l.bgOffsetMinorPx + l2r.bgOffsetMinorPx, GRID_MINOR_STEP_PX);
+});
+
+test('人形: 負の modelFrame では姿勢を作らない（球の回転と同じ扱い）', () => {
+  const ctx = createMockContext();
+  const s = renderFrame(ctx, { subject: 'walk', modelFrame: -3, showHud: false });
+  assert.equal(s.figurePose, null);
+  assert.equal(s.sphereAngleRad, 0);
+  assert.equal(count(ctx, 'scale'), 0); // 人形は描かれない
+  assert.doesNotThrow(() =>
+    renderFrame(createMockContext(), { subject: 'run', modelFrame: -Infinity, showHud: false }),
+  );
+});
+
+test('人形: 異常値でも崩れず、ctx に非有限値を渡さない', () => {
+  const ctx = createMockContext();
+  const s = renderFrame(ctx, {
+    subject: 'walk',
+    direction: NaN,
+    framesPerStep: NaN,
+    frame: NaN,
+    bgFrame: NaN,
+    modelFrame: Infinity,
+    mmPerFrame: NaN,
+    pxPerFrame: NaN,
+    screensPerSec: -Infinity,
+    kbg: undefined,
+    kmodel: null,
+    modelOffset: 'x',
+    width: NaN,
+    height: -1,
+  });
+  assert.equal(s.subject, 'walk');
+  assert.equal(s.direction, 'left-to-right');
+  assert.equal(s.figureFramesPerStep, 12);
+  assert.deepEqual(s.figurePose, computeFigurePose('walk', 12, 0)); // Infinity は 0 扱い
+  const text = callsOf(ctx, 'fillText').map((c) => c.args[0]).join('\n');
+  assert.doesNotMatch(text, /NaN|Infinity|undefined|null/);
+  for (const c of ctx.calls) {
+    for (const a of c.args) {
+      if (typeof a === 'number') assert.ok(Number.isFinite(a), `${c.name} に非有限値`);
+    }
+  }
+});
+
+test('人形: 描画でも save/restore が釣り合う（向き・種類・HUD あり/なし）', () => {
+  for (const params of [
+    { subject: 'walk', modelFrame: 3, bgFrame: 2, pxPerFrame: 12.5 },
+    { subject: 'walk', modelFrame: 30, bgFrame: 2, pxPerFrame: 12.5, direction: 'right-to-left' },
+    { subject: 'run', modelFrame: 9, bgFrame: 2, pxPerFrame: 12.5, framesPerStep: 8, showHud: false },
+    { subject: 'run', modelFrame: NaN, bgFrame: NaN, pxPerFrame: NaN, showHud: false, direction: 'right-to-left' },
+    { subject: 'walk', modelFrame: -5, showHud: false },
+  ]) {
+    const ctx = createMockContext();
+    renderFrame(ctx, params);
+    assert.equal(count(ctx, 'save'), count(ctx, 'restore'), JSON.stringify(params));
+    let depth = 0;
+    for (const c of ctx.calls) {
+      if (c.name === 'save') depth += 1;
+      if (c.name === 'restore') depth -= 1;
+      assert.ok(depth >= 0);
+    }
+    assert.equal(depth, 0);
+  }
+});
+
+test('人形: 描画途中の例外でも save/restore が釣り合い、例外は伝わる', () => {
+  const params = { subject: 'walk', modelFrame: 4, bgFrame: 1, pxPerFrame: 10, showHud: false };
+  const base = createMockContext();
+  renderFrame(base, params);
+  const counts = {};
+  for (const c of base.calls) counts[c.name] = (counts[c.name] ?? 0) + 1;
+  for (const [name, total] of Object.entries(counts)) {
+    if (name === 'save' || name === 'restore') continue;
+    for (const n of [1, Math.max(1, total)]) {
+      const ctx = createMockContext({ failOn: name, failAt: n });
+      assert.throws(
+        () => renderFrame(ctx, params),
+        { message: `injected failure: ${name} #${n}` },
+        `${name} #${n} の例外が伝わらない`,
+      );
+      assert.equal(count(ctx, 'save'), count(ctx, 'restore'), `${name} #${n}`);
+    }
+  }
+});
+
+test('人形: 登録した描画関数（第3段階のスプライト差し替え入口）が使われる', () => {
+  try {
+    const seen = [];
+    assert.equal(registerFigurePainter('run', (ctx, view) => { seen.push(view); }), true);
+    const ctx = createMockContext();
+    const s = renderFrame(ctx, {
+      subject: 'run', modelFrame: 4, bgFrame: 0, pxPerFrame: 0, showHud: false,
+    });
+    assert.equal(seen.length, 1);
+    assert.deepEqual(seen[0].pose, s.figurePose);
+    assert.equal(seen[0].groundY, GROUND_Y_PX);
+    assert.equal(seen[0].anchorX, s.sphereCenterX);
+    assert.equal(seen[0].facingSign, 1); // direction 省略 → 左→右
+
+    // 登録した描画関数が例外を出しても save/restore は釣り合い、例外は伝播する
+    registerFigurePainter('run', () => { throw new Error('sprite fail'); });
+    const ctxFail = createMockContext();
+    assert.throws(
+      () => renderFrame(ctxFail, { subject: 'run', modelFrame: 4, showHud: false }),
+      /sprite fail/,
+    );
+    assert.equal(count(ctxFail, 'save'), count(ctxFail, 'restore'));
+  } finally {
+    resetFigurePainters();
+  }
 });
