@@ -62,7 +62,7 @@ function isFiniteNumber(value) {
  * - 配列は要素ごとに安全クローン（危険キーも除外）。
  * - 保持するのは null / 真偽値 / 文字列 / 有限数値のみ（JSON で安定して扱える値）。
  * - undefined / 関数 / シンボル / BigInt / 非有限数値 / プレーンでないオブジェクトは保持しない。
- * - 循環参照は検出した枝を切り捨てる（例外を投げない）。
+ * - 循環参照（オブジェクト・配列とも）は検出した枝を切り捨てる（例外を投げない）。
  *
  * @param {unknown} value
  * @param {WeakSet<object>} seen 現在の再帰経路（循環参照検出用）
@@ -78,11 +78,16 @@ function sanitizeValue(value, seen) {
 
   if (type === 'object') {
     if (Array.isArray(value)) {
+      // プレーンオブジェクト分岐と同じく循環参照を検出して、循環枝だけを打ち切る。
+      // これを欠くと循環配列で再帰が無限に入り、RangeError から既定値への巻き戻りが起きる。
+      if (seen.has(value)) return SKIP;
+      seen.add(value);
       const items = [];
       for (const item of value) {
         const clean = sanitizeValue(item, seen);
         if (clean !== SKIP) items.push(clean);
       }
+      seen.delete(value);
       return items;
     }
     if (isPlainObject(value)) {
@@ -225,6 +230,21 @@ export function normalizeState(raw) {
   } catch {
     // 想定外の入力（読み取り時に例外を投げるオブジェクト等）でも既定値に倒す。
     return createDefaultState();
+  }
+}
+
+/**
+ * normalizeStateImpl を試し、失敗したら例外ではなく undefined を返す。
+ * updateState が「正規化に失敗したら既定値へ巻き戻して既存状態を壊す」ことを
+ * 防ぐための内部ガード（公開関数の normalizeState とは失敗時の扱いが違う）。
+ * @param {unknown} raw
+ * @returns {object | undefined} 正規化済み状態（失敗時は undefined）
+ */
+function tryNormalizeState(raw) {
+  try {
+    return normalizeStateImpl(raw);
+  } catch {
+    return undefined;
   }
 }
 
@@ -445,30 +465,43 @@ export function createStateStore(initialState) {
      * 現在状態に部分オブジェクト（speed / timing / view / extensions）を
      * 安全にマージし、normalizeState を通して通知する。未知キーは無視。
      * extensions は置換（汚染防止は normalizeState が担う）。
+     * パッチの読み取りや正規化に失敗した（例外を投げるゲッター等の）ときは、
+     * 既存状態を一切壊さず false を返す（既定値への巻き戻しをしない）。
      * @param {unknown} partial
-     * @returns {object} 更新後状態のクローン
+     * @returns {object | false} 更新後状態のクローン（パッチが読み取れないときは false）
      */
     updateState(partial) {
-      const patch = isPlainObject(partial) ? partial : {};
-      const raw = {
-        ...current,
-        speed: {
-          ...current.speed,
-          ...(isPlainObject(patch.speed) ? patch.speed : {}),
-        },
-        timing: {
-          ...current.timing,
-          ...(isPlainObject(patch.timing) ? patch.timing : {}),
-        },
-        view: {
-          ...current.view,
-          ...(isPlainObject(patch.view) ? patch.view : {}),
-        },
-        extensions: Object.prototype.hasOwnProperty.call(patch, 'extensions')
-          ? patch.extensions
-          : current.extensions,
-      };
-      applyNext(normalizeState(raw));
+      let raw;
+      try {
+        const patch = isPlainObject(partial) ? partial : {};
+        raw = {
+          ...current,
+          speed: {
+            ...current.speed,
+            ...(isPlainObject(patch.speed) ? patch.speed : {}),
+          },
+          timing: {
+            ...current.timing,
+            ...(isPlainObject(patch.timing) ? patch.timing : {}),
+          },
+          view: {
+            ...current.view,
+            ...(isPlainObject(patch.view) ? patch.view : {}),
+          },
+          extensions: Object.prototype.hasOwnProperty.call(patch, 'extensions')
+            ? patch.extensions
+            : current.extensions,
+        };
+      } catch {
+        // 読み取り時に例外を投げるゲッター等でも、既存状態を壊さず false に倒す。
+        return false;
+      }
+      const next = tryNormalizeState(raw);
+      if (next === undefined) {
+        // 正規化が失敗した場合も、既定値へ巻き戻さず false に倒す。
+        return false;
+      }
+      applyNext(next);
       return normalizeState(current);
     },
 
@@ -479,6 +512,8 @@ export function createStateStore(initialState) {
 
     /**
      * リスナーを登録する。関数でなければ何もせず、解除関数を返す。
+     * 同一関数を複数回登録した場合は登録ごとに別の解除関数が返り、
+     * どれか 1 つを 2 回呼んでも他の登録までは解除しない（解除は冪等）。
      * @param {unknown} listener
      * @returns {() => void} 登録を解除する関数
      */
@@ -487,7 +522,10 @@ export function createStateStore(initialState) {
         return function unsubscribe() {};
       }
       listeners.push(listener);
+      let active = true;
       return function unsubscribe() {
+        if (!active) return;
+        active = false;
         const index = listeners.indexOf(listener);
         if (index !== -1) listeners.splice(index, 1);
       };
@@ -501,13 +539,16 @@ export function createStateStore(initialState) {
     /**
      * JSON 文字列またはプレーンオブジェクトから状態を読み込む。
      * ok:true のときだけ状態を差し替えて通知する。失敗時は現在の状態を壊さない。
+     * 成功時、内部状態には result.state のディープクローンを持たせて完全分離する
+     * （返却値の result.state とそのネストを書き換えてもストアは汚染されない）。
      * @param {unknown} input
      * @returns {{ ok: boolean, error?: string, state: object }} deserializeState の結果
      */
     loadJSON(input) {
       const result = deserializeState(input);
       if (result.ok) {
-        applyNext(result.state);
+        // 内部保持分はクローンを作り、返却値 result.state とは参照を共有しない。
+        applyNext(normalizeState(result.state));
       }
       return result;
     },

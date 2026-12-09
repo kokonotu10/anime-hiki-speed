@@ -369,6 +369,30 @@ test('normalizeState: 循環参照を含む extensions でも例外を投げな�
   assert.deepEqual(normalized.extensions, { safe: { keep: true } });
 });
 
+test('normalizeState: 循環参照を含む配列でも例外を投げず、循環枝だけを打ち切る', () => {
+  const arr = [1];
+  arr.push(arr);
+  assert.deepEqual(normalizeState({ extensions: { arr } }).extensions, { arr: [1] });
+
+  const selfArr = [];
+  selfArr.push(selfArr);
+  assert.deepEqual(normalizeState({ extensions: { selfArr } }).extensions, { selfArr: [] });
+
+  const mutualA = [1];
+  const mutualB = [mutualA];
+  mutualA.push(mutualB);
+  assert.deepEqual(normalizeState({ extensions: { a: mutualA } }).extensions, { a: [1, []] });
+
+  const objCycle = { list: [] };
+  objCycle.list.push(objCycle);
+  assert.deepEqual(normalizeState({ extensions: objCycle }).extensions, { list: [] });
+
+  // 循環そのものを extensions 値にした場合も安全（プレーンでないので {}）
+  const topArr = [1];
+  topArr.push(topArr);
+  assert.deepEqual(normalizeState({ extensions: topArr }).extensions, {});
+});
+
 test('normalizeState: 読み取り時に例外を投げるゲッターでも既定状態に倒す', () => {
   const hostile = {};
   Object.defineProperty(hostile, 'speed', {
@@ -880,6 +904,26 @@ test('subscribe: 同じ関数を二重登録すると通知が2回来る（解�
   assert.equal(record.calls, 3);
 });
 
+test('subscribe: 1つ目の unsubscribe を2回呼んでも2つ目の登録は解除されない', () => {
+  const store = createStateStore();
+  const { record, listener } = createRecordingListener();
+  const unsubscribe1 = store.subscribe(listener);
+  const unsubscribe2 = store.subscribe(listener);
+
+  store.setKbg(2);
+  assert.equal(record.calls, 2);
+
+  unsubscribe1();
+  unsubscribe1();
+  unsubscribe1();
+  store.setKbg(3);
+  assert.equal(record.calls, 3);
+
+  unsubscribe2();
+  store.setKmodel(3);
+  assert.equal(record.calls, 3);
+});
+
 test('subscribe: 通知中の解除・追加で壊れない（コピーして反復する）', () => {
   const store = createStateStore();
   const order = [];
@@ -1014,6 +1058,71 @@ test('updateState: extensions は置換し、汚染防止を通す', () => {
   assert.deepEqual(store.getState().extensions, {});
 });
 
+test('updateState: 循環配列を含む extensions でも既存状態（mmPerFrame・kbg 等）を壊さない', () => {
+  const store = createStateStore({ speed: { mmPerFrame: 100 }, timing: { kbg: 2, kmodel: 3 } });
+  const { record, listener } = createRecordingListener();
+  store.subscribe(listener);
+
+  const arr = [1];
+  arr.push(arr);
+  const updated = store.updateState({ extensions: { arr } });
+
+  const state = store.getState();
+  assert.equal(state.speed.mmPerFrame, 100);
+  assert.equal(state.speed.inputUnit, 'mm');
+  assert.equal(state.timing.kbg, 2);
+  assert.equal(state.timing.kmodel, 3);
+  assert.equal(state.timing.modelOffset, 0);
+  assert.deepEqual(state.extensions, { arr: [1] });
+  assert.deepEqual(updated, state);
+  assert.equal(record.calls, 1);
+});
+
+test('updateState: 読み取り時に例外を投げるゲッターで既存状態を壊さず false を返す', () => {
+  const store = createStateStore({ speed: { mmPerFrame: 100 }, timing: { kbg: 2 }, extensions: { a: 1 } });
+  const before = store.getState();
+  const { record, listener } = createRecordingListener();
+  store.subscribe(listener);
+
+  // パッチ自体の speed 読み取りが例外を投げる
+  const patch1 = {};
+  Object.defineProperty(patch1, 'speed', {
+    get() {
+      throw new Error('boom');
+    },
+    enumerable: true,
+  });
+  assert.equal(store.updateState(patch1), false);
+
+  // パッチの speed 値の中のプロパティ読み取りが例外を投げる
+  const hostileSpeed = {};
+  Object.defineProperty(hostileSpeed, 'mmPerFrame', {
+    get() {
+      throw new Error('boom');
+    },
+    enumerable: true,
+  });
+  assert.equal(store.updateState({ speed: hostileSpeed }), false);
+
+  // パッチの extensions 値の中のプロパティ読み取りが例外を投げる
+  const hostileExtension = { keep: 1 };
+  Object.defineProperty(hostileExtension, 'boom', {
+    get() {
+      throw new Error('boom');
+    },
+    enumerable: true,
+  });
+  assert.equal(store.updateState({ extensions: hostileExtension }), false);
+
+  // どの場合も状態は一切変わらず、通知も飛ばない
+  assert.deepEqual(store.getState(), before);
+  assert.equal(record.calls, 0);
+
+  // その後の正常な更新は引き続き機能する
+  assert.equal(store.updateState({ speed: { mmPerFrame: 30 } }).speed.mmPerFrame, 30);
+  assert.equal(record.calls, 1);
+});
+
 test('updateState: 不正入力で壊れず変化なし（通知もなし）', () => {
   const store = createStateStore({ speed: { mmPerFrame: 40 } });
   const before = store.getState();
@@ -1089,6 +1198,45 @@ test('loadJSON: 成功時にリスナーが発火し、状態が差し替わる'
   assert.equal(state.timing.kmodel, 1);
   assert.deepEqual(state, result.state);
   assert.deepEqual(store.getMetrics(), computeSpeedMetricsFromMm(7));
+});
+
+test('loadJSON: 返却値 result.state を書き換えてもストア内部状態が汚染されない', () => {
+  const store = createStateStore();
+  const loaded = store.loadJSON(
+    serializeState({
+      speed: { mmPerFrame: 33 },
+      extensions: { nested: { value: 1 }, list: [{ deep: true }] },
+    }),
+  );
+  assert.equal(loaded.ok, true);
+
+  loaded.state.schemaVersion = 99;
+  loaded.state.fps = 999;
+  loaded.state.speed.mmPerFrame = 999;
+  loaded.state.speed.inputUnit = 'px';
+  loaded.state.timing.kbg = 3;
+  loaded.state.view.showGrid = false;
+  loaded.state.extensions.nested.value = 999;
+  loaded.state.extensions.nested.extra = 'x';
+  loaded.state.extensions.list[0].deep = false;
+  loaded.state.extensions.newKey = 'x';
+
+  const state = store.getState();
+  assert.equal(state.schemaVersion, 1);
+  assert.equal(state.fps, 24);
+  assert.equal(state.speed.mmPerFrame, 33);
+  assert.equal(state.speed.inputUnit, 'mm');
+  assert.equal(state.timing.kbg, 1);
+  assert.equal(state.view.showGrid, true);
+  assert.equal(state.extensions.nested.value, 1);
+  assert.equal('extra' in state.extensions.nested, false);
+  assert.equal(state.extensions.list[0].deep, true);
+  assert.equal('newKey' in state.extensions, false);
+
+  // 返却値を汚染していない場合、result.state は読み取り専用の参照として一致する
+  const reloaded = store.loadJSON(store.toJSON());
+  assert.equal(reloaded.ok, true);
+  assert.deepEqual(reloaded.state, store.getState());
 });
 
 test('loadJSON: 失敗時に ok:false を返し、既存状態を一切壊さない', () => {
