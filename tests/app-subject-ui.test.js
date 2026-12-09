@@ -4,16 +4,16 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { createApp } from '../main.js?v=1.0';
+import { createApp } from '../main.js?v=1.1';
 import {
   createStateStore,
   MIN_WALK_FRAMES_PER_STEP,
   MAX_WALK_FRAMES_PER_STEP,
   MIN_RUN_FRAMES_PER_STEP,
   MAX_RUN_FRAMES_PER_STEP,
-} from '../js/state.js?v=1.0';
-import { FIGURE_STRIDE_PX } from '../js/figure.js?v=1.0';
-import { CANVAS_WIDTH_PX, CANVAS_HEIGHT_PX, VALID_KOMA } from '../js/constants.js?v=1.0';
+} from '../js/state.js?v=1.1';
+import { FIGURE_STRIDE_PX } from '../js/figure.js?v=1.1';
+import { CANVAS_WIDTH_PX, CANVAS_HEIGHT_PX, VALID_KOMA } from '../js/constants.js?v=1.1';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '..');
@@ -804,8 +804,8 @@ test('index.html: 目安の出力（#output-stride-guide）が stat-output で�
   assert.match(strideSubgroup, /\bhidden\b/);
 });
 
-test('main.js ソース契約: figure.js を ?v=1.0 で import し、render へ subject・direction・framesPerStep を渡すこと', () => {
-  assert.match(mainSource, /from\s+'\.\/js\/figure\.js\?v=1\.0'/);
+test('main.js ソース契約: figure.js を ?v=1.1 で import し、render へ subject・direction・framesPerStep を渡すこと', () => {
+  assert.match(mainSource, /from\s+'\.\/js\/figure\.js\?v=1\.1'/);
   assert.ok(mainSource.includes('FIGURE_STRIDE_PX'), 'FIGURE_STRIDE_PX の import が見つかりません');
   assert.ok(
     mainSource.includes('direction: state.subject.direction'),

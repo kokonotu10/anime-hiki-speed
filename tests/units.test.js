@@ -20,7 +20,7 @@ import {
   SPHERE_RADIUS_PX,
   GROUND_Y_PX,
   MAX_DELTA_MS,
-} from '../js/constants.js?v=1.0';
+} from '../js/constants.js?v=1.1';
 
 import {
   clampMmPerFrame,
@@ -35,7 +35,7 @@ import {
   computeStrideMmPerFrame,
   computeStrideMetrics,
   formatMetric,
-} from '../js/units.js?v=1.0';
+} from '../js/units.js?v=1.1';
 
 const EPS = 1e-10;
 
@@ -70,7 +70,7 @@ const NON_NUMBERS = [
 // ---------------------------------------------------------------------------
 
 test('constants: 基本値', () => {
-  assert.equal(ASSET_VERSION, '1.0');
+  assert.equal(ASSET_VERSION, '1.1');
   assert.equal(FPS, 24);
   assert.equal(FRAME_DURATION_MS, 1000 / 24);
   assert.equal(FRAME_WIDTH_MM, 254);

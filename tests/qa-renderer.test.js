@@ -11,7 +11,7 @@ import {
   CANVAS_HEIGHT_PX,
   SPHERE_RADIUS_PX,
   GROUND_Y_PX,
-} from '../js/constants.js?v=1.0';
+} from '../js/constants.js?v=1.1';
 
 import {
   GRID_MINOR_STEP_PX,
@@ -20,7 +20,7 @@ import {
   computeSphereRotationRad,
   renderFrame,
   createRenderer,
-} from '../js/renderer.js?v=1.0';
+} from '../js/renderer.js?v=1.1';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '..');

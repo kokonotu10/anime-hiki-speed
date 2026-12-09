@@ -14,7 +14,7 @@ import {
   MIN_MM_PER_FRAME,
   MAX_MM_PER_FRAME,
   MAX_PX_PER_FRAME,
-} from './constants.js?v=1.0';
+} from './constants.js?v=1.1';
 
 /**
  * 有限数値かどうか。

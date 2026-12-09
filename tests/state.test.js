@@ -19,19 +19,19 @@ import {
   MIN_RUN_FRAMES_PER_STEP,
   MAX_RUN_FRAMES_PER_STEP,
   DEFAULT_RUN_FRAMES_PER_STEP,
-} from '../js/state.js?v=1.0';
+} from '../js/state.js?v=1.1';
 
 import {
   DEFAULT_MM_PER_FRAME,
   VALID_KOMA,
   MIN_MODEL_OFFSET,
   MAX_MODEL_OFFSET,
-} from '../js/constants.js?v=1.0';
+} from '../js/constants.js?v=1.1';
 
 import {
   pxToMm,
   computeSpeedMetricsFromMm,
-} from '../js/units.js?v=1.0';
+} from '../js/units.js?v=1.1';
 
 const EPS = 1e-10;
 

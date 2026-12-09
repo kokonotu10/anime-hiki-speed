@@ -23,13 +23,13 @@ import {
   DEFAULT_MM_PER_FRAME,
   MIN_MODEL_OFFSET,
   MAX_MODEL_OFFSET,
-} from './constants.js?v=1.0';
+} from './constants.js?v=1.1';
 
 import {
   clampMmPerFrame,
   pxToMm,
   computeSpeedMetricsFromMm,
-} from './units.js?v=1.0';
+} from './units.js?v=1.1';
 
 /**
  * 状態スキーマのバージョン（serializeState / deserializeState の互換判定に使う）

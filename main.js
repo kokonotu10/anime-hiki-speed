@@ -10,7 +10,7 @@
  * を渡す。あわせて「足が滑らない引き量の目安」（歩幅 ÷ 1歩のコマ数）を
  * mm/コマ・px/コマで表示する（いまの引き量へは自動合わせしない）。
  *
- * - 依存ゼロ・ビルド不要。index.html は <script type="module" src="./main.js?v=1.0">
+ * - 依存ゼロ・ビルド不要。index.html は <script type="module" src="./main.js?v=1.1">
  *   で読み込む。
  * - Node.js（node:test）から import しても自動起動しない。自動起動は
  *   document / window が存在するブラウザ環境かつ #stage-canvas があるときのみ。
@@ -22,23 +22,23 @@
  *   すべて解放する（リーク防止）。
  */
 
-import { CANVAS_WIDTH_PX, CANVAS_HEIGHT_PX } from './js/constants.js?v=1.0';
+import { CANVAS_WIDTH_PX, CANVAS_HEIGHT_PX } from './js/constants.js?v=1.1';
 import {
   formatMetric,
   clampPxPerFrame,
   pxToMm,
   computeStridePxPerFrame,
-} from './js/units.js?v=1.0';
-import { createVirtualClock } from './js/clock.js?v=1.0';
+} from './js/units.js?v=1.1';
+import { createVirtualClock } from './js/clock.js?v=1.1';
 import {
   createStateStore,
   MIN_WALK_FRAMES_PER_STEP,
   MAX_WALK_FRAMES_PER_STEP,
   MIN_RUN_FRAMES_PER_STEP,
   MAX_RUN_FRAMES_PER_STEP,
-} from './js/state.js?v=1.0';
-import { createRenderer } from './js/renderer.js?v=1.0';
-import { FIGURE_STRIDE_PX } from './js/figure.js?v=1.0';
+} from './js/state.js?v=1.1';
+import { createRenderer } from './js/renderer.js?v=1.1';
+import { FIGURE_STRIDE_PX } from './js/figure.js?v=1.1';
 
 /** Space キー（event.key） */
 const SPACE_KEY = ' ';

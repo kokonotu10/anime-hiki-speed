@@ -23,7 +23,7 @@ import {
   SPHERE_RADIUS_PX,
   GROUND_Y_PX,
   MAX_DELTA_MS,
-} from '../js/constants.js?v=1.0';
+} from '../js/constants.js?v=1.1';
 
 import {
   clampMmPerFrame,
@@ -35,7 +35,7 @@ import {
   computeSpeedMetricsFromMm,
   computeSpeedMetricsFromPx,
   formatMetric,
-} from '../js/units.js?v=1.0';
+} from '../js/units.js?v=1.1';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '..');

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { computeStridePxPerFrame } from '../js/units.js?v=1.0';
+import { computeStridePxPerFrame } from '../js/units.js?v=1.1';
 
 import {
   FIGURE_HEIGHT_PX,
@@ -17,7 +17,7 @@ import {
   registerFigurePainter,
   getFigurePainter,
   resetFigurePainters,
-} from '../js/figure.js?v=1.0';
+} from '../js/figure.js?v=1.1';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '..');

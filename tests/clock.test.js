@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { FPS, FRAME_DURATION_MS, MAX_DELTA_MS, MAX_MODEL_OFFSET } from '../js/constants.js?v=1.0';
+import { FPS, FRAME_DURATION_MS, MAX_DELTA_MS, MAX_MODEL_OFFSET } from '../js/constants.js?v=1.1';
 
 import {
   normalizeKoma,
@@ -9,7 +9,7 @@ import {
   computeBgFrame,
   computeModelFrame,
   createVirtualClock,
-} from '../js/clock.js?v=1.0';
+} from '../js/clock.js?v=1.1';
 
 /** frame = 0..10 の配列を作る */
 function frames(count = 11) {

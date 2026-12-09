@@ -12,7 +12,7 @@ import {
   MIN_MODEL_OFFSET,
   MAX_MODEL_OFFSET,
   MAX_DELTA_MS,
-} from '../js/constants.js?v=1.0';
+} from '../js/constants.js?v=1.1';
 
 import {
   normalizeKoma,
@@ -20,7 +20,7 @@ import {
   computeBgFrame,
   computeModelFrame,
   createVirtualClock,
-} from '../js/clock.js?v=1.0';
+} from '../js/clock.js?v=1.1';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '..');

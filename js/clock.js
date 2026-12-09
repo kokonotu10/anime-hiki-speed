@@ -13,7 +13,7 @@ import {
   MIN_MODEL_OFFSET,
   MAX_MODEL_OFFSET,
   MAX_DELTA_MS,
-} from './constants.js?v=1.0';
+} from './constants.js?v=1.1';
 
 /**
  * 浮動小数点の蓄積誤差で境界ちょうどのコマを取りこぼさないための許容値（コマ単位）。
