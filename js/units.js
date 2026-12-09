@@ -123,6 +123,54 @@ export function computeSpeedMetricsFromPx(pxPerFrame) {
 }
 
 /**
+ * 正の整数かどうか（1歩にかかるコマ数の検証用）。
+ * @param {unknown} value
+ * @returns {boolean}
+ */
+function isPositiveInteger(value) {
+  return typeof value === 'number' && Number.isInteger(value) && value > 0;
+}
+
+/**
+ * 足が滑らない引き量（px/コマ）＝ 画面上の1歩の歩幅(px) ÷ 1歩にかかるコマ数。
+ * 歩幅は内部解像度（1920×1080）基準。向きには関係せず、常に正の大きさを返す。
+ * 歩幅が負・有限数値でない、または1歩のコマ数が正の整数でない場合は 0。
+ * @param {unknown} stridePx 画面上の1歩の歩幅（px）
+ * @param {unknown} framesPerStep 1歩にかかるコマ数（正の整数）
+ * @returns {number} px/コマ
+ */
+export function computeStridePxPerFrame(stridePx, framesPerStep) {
+  if (!isFiniteNumber(stridePx) || stridePx < 0) return 0;
+  if (!isPositiveInteger(framesPerStep)) return 0;
+  return normalizeZero(stridePx / framesPerStep);
+}
+
+/**
+ * 足が滑らない引き量（mm/コマ）＝ 歩幅(px) ÷ 1歩のコマ数を既存の px→mm 換算で変換した値。
+ * @param {unknown} stridePx 画面上の1歩の歩幅（px）
+ * @param {unknown} framesPerStep 1歩にかかるコマ数（正の整数）
+ * @returns {number} mm/コマ
+ */
+export function computeStrideMmPerFrame(stridePx, framesPerStep) {
+  return normalizeZero(pxToMm(computeStridePxPerFrame(stridePx, framesPerStep)));
+}
+
+/**
+ * 足が滑らない引き量の指標一式（px/コマ と mm/コマ）を返す。
+ * 入力が不正な場合は px・mm とも 0。
+ * @param {unknown} stridePx 画面上の1歩の歩幅（px）
+ * @param {unknown} framesPerStep 1歩にかかるコマ数（正の整数）
+ * @returns {{ pxPerFrame: number, mmPerFrame: number }}
+ */
+export function computeStrideMetrics(stridePx, framesPerStep) {
+  const pxPerFrame = computeStridePxPerFrame(stridePx, framesPerStep);
+  return {
+    pxPerFrame,
+    mmPerFrame: normalizeZero(pxToMm(pxPerFrame)),
+  };
+}
+
+/**
  * 表示用の数値フォーマット。有限数値以外は 0 を桁数どおりに返す。
  * -0 は "-0.00" ではなく "0.00" になる。
  * @param {unknown} value
