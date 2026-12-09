@@ -1,0 +1,10 @@
+{
+  "name": "anime-hiki-speed",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "アニメ引き速度検証ツール（ビルド不要・依存ゼロの静的サイト）",
+  "scripts": {
+    "test": "node --test tests/*.test.js"
+  }
+}
