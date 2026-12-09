@@ -9,6 +9,16 @@ import {
   serializeState,
   deserializeState,
   createStateStore,
+  VALID_SUBJECT_TYPES,
+  DEFAULT_SUBJECT_TYPE,
+  VALID_DIRECTIONS,
+  DEFAULT_DIRECTION,
+  MIN_WALK_FRAMES_PER_STEP,
+  MAX_WALK_FRAMES_PER_STEP,
+  DEFAULT_WALK_FRAMES_PER_STEP,
+  MIN_RUN_FRAMES_PER_STEP,
+  MAX_RUN_FRAMES_PER_STEP,
+  DEFAULT_RUN_FRAMES_PER_STEP,
 } from '../js/state.js?v=1.0';
 
 import {
@@ -53,15 +63,16 @@ function assertNotPolluted(label) {
 // 1. エクスポート・スキーマ・既定値
 // ---------------------------------------------------------------------------
 
-test('SCHEMA_VERSION は 1 で、状態にも schemaVersion: 1 が入る', () => {
-  assert.equal(SCHEMA_VERSION, 1);
-  assert.equal(createDefaultState().schemaVersion, 1);
-  assert.equal(normalizeState({ schemaVersion: 99 }).schemaVersion, 1);
+test('SCHEMA_VERSION は 2 で、状態にも schemaVersion: 2 が入る', () => {
+  assert.equal(SCHEMA_VERSION, 2);
+  assert.equal(createDefaultState().schemaVersion, 2);
+  assert.equal(normalizeState({ schemaVersion: 99 }).schemaVersion, 2);
+  assert.equal(normalizeState({ schemaVersion: 1 }).schemaVersion, 2);
 });
 
 test('createDefaultState: 既定値の全体像', () => {
   assert.deepEqual(createDefaultState(), {
-    schemaVersion: 1,
+    schemaVersion: 2,
     fps: 24,
     frameWidthMm: 254,
     canvasWidthPx: 1920,
@@ -75,6 +86,12 @@ test('createDefaultState: 既定値の全体像', () => {
       kmodel: 1,
       modelOffset: 0,
     },
+    subject: {
+      type: 'ball',
+      direction: 'right-to-left',
+      walkFramesPerStep: 12,
+      runFramesPerStep: 6,
+    },
     view: {
       showGrid: true,
       showHud: true,
@@ -85,6 +102,16 @@ test('createDefaultState: 既定値の全体像', () => {
   assert.deepEqual(VALID_KOMA, [1, 2, 3]);
   assert.equal(MIN_MODEL_OFFSET, 0);
   assert.equal(MAX_MODEL_OFFSET, 23);
+  assert.deepEqual(VALID_SUBJECT_TYPES, ['ball', 'walk', 'run']);
+  assert.equal(DEFAULT_SUBJECT_TYPE, 'ball');
+  assert.deepEqual(VALID_DIRECTIONS, ['right-to-left', 'left-to-right']);
+  assert.equal(DEFAULT_DIRECTION, 'right-to-left');
+  assert.equal(MIN_WALK_FRAMES_PER_STEP, 4);
+  assert.equal(MAX_WALK_FRAMES_PER_STEP, 24);
+  assert.equal(DEFAULT_WALK_FRAMES_PER_STEP, 12);
+  assert.equal(MIN_RUN_FRAMES_PER_STEP, 2);
+  assert.equal(MAX_RUN_FRAMES_PER_STEP, 12);
+  assert.equal(DEFAULT_RUN_FRAMES_PER_STEP, 6);
 });
 
 test('createDefaultState: 呼ぶたびに別オブジェクトで、片方の変更が他方に影響しない', () => {
@@ -93,6 +120,7 @@ test('createDefaultState: 呼ぶたびに別オブジェクトで、片方の変
   assert.notEqual(a, b);
   assert.notEqual(a.speed, b.speed);
   assert.notEqual(a.timing, b.timing);
+  assert.notEqual(a.subject, b.subject);
   assert.notEqual(a.view, b.view);
   assert.notEqual(a.extensions, b.extensions);
   assert.deepEqual(a, b);
@@ -102,14 +130,22 @@ test('createDefaultState: 呼ぶたびに別オブジェクトで、片方の変
   a.speed.inputUnit = 'px';
   a.timing.kbg = 3;
   a.timing.modelOffset = 23;
+  a.subject.type = 'walk';
+  a.subject.direction = 'left-to-right';
+  a.subject.walkFramesPerStep = 24;
+  a.subject.runFramesPerStep = 12;
   a.view.showGrid = false;
   a.extensions.hack = { nested: true };
 
-  assert.equal(b.schemaVersion, 1);
+  assert.equal(b.schemaVersion, 2);
   assert.equal(b.speed.mmPerFrame, 5);
   assert.equal(b.speed.inputUnit, 'mm');
   assert.equal(b.timing.kbg, 1);
   assert.equal(b.timing.modelOffset, 0);
+  assert.equal(b.subject.type, 'ball');
+  assert.equal(b.subject.direction, 'right-to-left');
+  assert.equal(b.subject.walkFramesPerStep, 12);
+  assert.equal(b.subject.runFramesPerStep, 6);
   assert.equal(b.view.showGrid, true);
   assert.deepEqual(b.extensions, {});
 });
@@ -123,11 +159,18 @@ test('createDefaultState: キー順が安定している（serializeState の安
     'canvasHeightPx',
     'speed',
     'timing',
+    'subject',
     'view',
     'extensions',
   ]);
   assert.deepEqual(Object.keys(createDefaultState().speed), ['mmPerFrame', 'inputUnit']);
   assert.deepEqual(Object.keys(createDefaultState().timing), ['kbg', 'kmodel', 'modelOffset']);
+  assert.deepEqual(Object.keys(createDefaultState().subject), [
+    'type',
+    'direction',
+    'walkFramesPerStep',
+    'runFramesPerStep',
+  ]);
   assert.deepEqual(Object.keys(createDefaultState().view), ['showGrid', 'showHud']);
 });
 
@@ -182,6 +225,10 @@ test('normalizeState: 部分オブジェクトを既定値で補完する', () =
   assert.equal(speedOnly.timing.kbg, 1);
   assert.equal(speedOnly.timing.kmodel, 1);
   assert.equal(speedOnly.timing.modelOffset, 0);
+  assert.equal(speedOnly.subject.type, 'ball');
+  assert.equal(speedOnly.subject.direction, 'right-to-left');
+  assert.equal(speedOnly.subject.walkFramesPerStep, 12);
+  assert.equal(speedOnly.subject.runFramesPerStep, 6);
   assert.equal(speedOnly.view.showGrid, true);
   assert.equal(speedOnly.view.showHud, true);
   assert.deepEqual(speedOnly.extensions, {});
@@ -190,6 +237,14 @@ test('normalizeState: 部分オブジェクトを既定値で補完する', () =
   assert.equal(timingOnly.timing.kbg, 3);
   assert.equal(timingOnly.timing.kmodel, 1);
   assert.equal(timingOnly.speed.mmPerFrame, 5);
+
+  const subjectOnly = normalizeState({ subject: { type: 'run', direction: 'left-to-right' } });
+  assert.equal(subjectOnly.subject.type, 'run');
+  assert.equal(subjectOnly.subject.direction, 'left-to-right');
+  assert.equal(subjectOnly.subject.walkFramesPerStep, 12);
+  assert.equal(subjectOnly.subject.runFramesPerStep, 6);
+  assert.equal(subjectOnly.speed.mmPerFrame, 5);
+  assert.equal(subjectOnly.timing.kbg, 1);
 
   const viewOnly = normalizeState({ view: { showHud: false } });
   assert.equal(viewOnly.view.showGrid, true);
@@ -495,8 +550,9 @@ test('プロトタイプ汚染: 危険キー以外のデータは保持する', 
 
 test('serializeState: 既定状態を安定したキー順で文字列化する', () => {
   const expected =
-    '{"schemaVersion":1,"fps":24,"frameWidthMm":254,"canvasWidthPx":1920,"canvasHeightPx":1080,' +
+    '{"schemaVersion":2,"fps":24,"frameWidthMm":254,"canvasWidthPx":1920,"canvasHeightPx":1080,' +
     '"speed":{"mmPerFrame":5,"inputUnit":"mm"},"timing":{"kbg":1,"kmodel":1,"modelOffset":0},' +
+    '"subject":{"type":"ball","direction":"right-to-left","walkFramesPerStep":12,"runFramesPerStep":6},' +
     '"view":{"showGrid":true,"showHud":true},"extensions":{}}';
   assert.equal(serializeState(createDefaultState()), expected);
   assert.equal(serializeState(createDefaultState()), serializeState(normalizeState({})));
@@ -513,6 +569,7 @@ test('serializeState / deserializeState: 往復一致（serialize(deserialize(s)
   const state = normalizeState({
     speed: { mmPerFrame: 100, inputUnit: 'px' },
     timing: { kbg: 2, kmodel: 3, modelOffset: 12 },
+    subject: { type: 'run', direction: 'left-to-right', walkFramesPerStep: 18, runFramesPerStep: 4 },
     view: { showGrid: false, showHud: true },
     extensions: { camera: { distance: 500 }, list: [0, 1, 'two', null, { deep: true }] },
   });
@@ -521,6 +578,10 @@ test('serializeState / deserializeState: 往復一致（serialize(deserialize(s)
   const restored = deserializeState(s);
   assert.equal(restored.ok, true);
   assert.deepEqual(restored.state, state);
+  assert.equal(restored.state.subject.type, 'run');
+  assert.equal(restored.state.subject.direction, 'left-to-right');
+  assert.equal(restored.state.subject.walkFramesPerStep, 18);
+  assert.equal(restored.state.subject.runFramesPerStep, 4);
   assert.equal(serializeState(restored.state), s);
   assert.equal(serializeState(deserializeState(s).state), s);
 });
@@ -617,6 +678,10 @@ test('store: getState() の結果を書き換えても内部状態が汚染さ�
   snapshot.speed.inputUnit = 'px';
   snapshot.timing.kbg = 3;
   snapshot.timing.modelOffset = 23;
+  snapshot.subject.type = 'run';
+  snapshot.subject.direction = 'left-to-right';
+  snapshot.subject.walkFramesPerStep = 2;
+  snapshot.subject.runFramesPerStep = 24;
   snapshot.view.showGrid = false;
   snapshot.extensions.nested.value = 999;
   snapshot.extensions.nested.extra = 'x';
@@ -624,11 +689,15 @@ test('store: getState() の結果を書き換えても内部状態が汚染さ�
   snapshot.extensions.newKey = {};
 
   const again = store.getState();
-  assert.equal(again.schemaVersion, 1);
+  assert.equal(again.schemaVersion, 2);
   assert.equal(again.speed.mmPerFrame, 100);
   assert.equal(again.speed.inputUnit, 'mm');
   assert.equal(again.timing.kbg, 1);
   assert.equal(again.timing.modelOffset, 0);
+  assert.equal(again.subject.type, 'ball');
+  assert.equal(again.subject.direction, 'right-to-left');
+  assert.equal(again.subject.walkFramesPerStep, 12);
+  assert.equal(again.subject.runFramesPerStep, 6);
   assert.equal(again.view.showGrid, true);
   assert.equal(again.extensions.nested.value, 1);
   assert.equal('extra' in again.extensions.nested, false);
@@ -1003,14 +1072,19 @@ test('通知: 同値設定では発火せず、0 や false への変更は発火
 // 11. updateState / reset
 // ---------------------------------------------------------------------------
 
-test('updateState: speed / timing / view を安全にマージし、未知キーは無視する', () => {
-  const store = createStateStore({ speed: { mmPerFrame: 20 }, extensions: { a: 1 } });
+test('updateState: speed / timing / subject / view を安全にマージし、未知キーは無視する', () => {
+  const store = createStateStore({
+    speed: { mmPerFrame: 20 },
+    subject: { type: 'walk', walkFramesPerStep: 20 },
+    extensions: { a: 1 },
+  });
   const { record, listener } = createRecordingListener();
   store.subscribe(listener);
 
   const updated = store.updateState({
     speed: { mmPerFrame: 30 },
     timing: { kmodel: 2 },
+    subject: { direction: 'left-to-right', runFramesPerStep: 3 },
     view: { showGrid: false },
     fps: 999,
     schemaVersion: 99,
@@ -1022,10 +1096,14 @@ test('updateState: speed / timing / view を安全にマージし、未知キー
   assert.equal(updated.speed.inputUnit, 'mm');
   assert.equal(updated.timing.kbg, 1);
   assert.equal(updated.timing.kmodel, 2);
+  assert.equal(updated.subject.type, 'walk');
+  assert.equal(updated.subject.direction, 'left-to-right');
+  assert.equal(updated.subject.walkFramesPerStep, 20);
+  assert.equal(updated.subject.runFramesPerStep, 3);
   assert.equal(updated.view.showGrid, false);
   assert.equal(updated.view.showHud, true);
   assert.equal(updated.fps, 24);
-  assert.equal(updated.schemaVersion, 1);
+  assert.equal(updated.schemaVersion, 2);
   assert.deepEqual(updated.extensions, { a: 1 });
   assert.equal('unknown' in updated, false);
   assert.deepEqual(store.getState(), updated);
@@ -1215,6 +1293,10 @@ test('loadJSON: 返却値 result.state を書き換えてもストア内部状�
   loaded.state.speed.mmPerFrame = 999;
   loaded.state.speed.inputUnit = 'px';
   loaded.state.timing.kbg = 3;
+  loaded.state.subject.type = 'walk';
+  loaded.state.subject.direction = 'left-to-right';
+  loaded.state.subject.walkFramesPerStep = 24;
+  loaded.state.subject.runFramesPerStep = 12;
   loaded.state.view.showGrid = false;
   loaded.state.extensions.nested.value = 999;
   loaded.state.extensions.nested.extra = 'x';
@@ -1222,11 +1304,15 @@ test('loadJSON: 返却値 result.state を書き換えてもストア内部状�
   loaded.state.extensions.newKey = 'x';
 
   const state = store.getState();
-  assert.equal(state.schemaVersion, 1);
+  assert.equal(state.schemaVersion, 2);
   assert.equal(state.fps, 24);
   assert.equal(state.speed.mmPerFrame, 33);
   assert.equal(state.speed.inputUnit, 'mm');
   assert.equal(state.timing.kbg, 1);
+  assert.equal(state.subject.type, 'ball');
+  assert.equal(state.subject.direction, 'right-to-left');
+  assert.equal(state.subject.walkFramesPerStep, 12);
+  assert.equal(state.subject.runFramesPerStep, 6);
   assert.equal(state.view.showGrid, true);
   assert.equal(state.extensions.nested.value, 1);
   assert.equal('extra' in state.extensions.nested, false);
@@ -1264,7 +1350,328 @@ test('loadJSON: プレーンオブジェクト入力も受理する', () => {
 });
 
 // ---------------------------------------------------------------------------
-// 13. 最終カナリア
+// 14. subject: 被写体の種類・進む向き・1歩のコマ数の正規化（修正1 チケットB）
+// ---------------------------------------------------------------------------
+
+test('subject: 未指定・部分指定は初期値（ball・右から左・歩き12・走り6）で補完する', () => {
+  const def = normalizeState({});
+  assert.equal(def.subject.type, 'ball');
+  assert.equal(def.subject.direction, 'right-to-left');
+  assert.equal(def.subject.walkFramesPerStep, 12);
+  assert.equal(def.subject.runFramesPerStep, 6);
+  assert.deepEqual(def.subject, createDefaultState().subject);
+
+  const walkOnly = normalizeState({ subject: { type: 'walk' } });
+  assert.equal(walkOnly.subject.type, 'walk');
+  assert.equal(walkOnly.subject.direction, 'right-to-left');
+  assert.equal(walkOnly.subject.walkFramesPerStep, 12);
+  assert.equal(walkOnly.subject.runFramesPerStep, 6);
+
+  // subject がプレーンオブジェクトでない場合は全部初期値
+  for (const bad of [null, [], 42, 'ball', true, () => {}]) {
+    const state = normalizeState({ subject: bad });
+    assert.deepEqual(state.subject, createDefaultState().subject, `subject: ${String(bad)}`);
+  }
+});
+
+test('subject.type: ball / walk / run のみ許可、それ以外は ball', () => {
+  for (const valid of VALID_SUBJECT_TYPES) {
+    assert.equal(normalizeState({ subject: { type: valid } }).subject.type, valid);
+  }
+  for (const bad of ['BALL', 'Walk', 'ball ', 'sphere', '', 5, true, null, undefined, {}, [], NaN]) {
+    assert.equal(
+      normalizeState({ subject: { type: bad } }).subject.type,
+      'ball',
+      `type: ${String(bad)}`,
+    );
+  }
+});
+
+test('subject.direction: right-to-left / left-to-right のみ許可、それ以外は右から左', () => {
+  for (const valid of VALID_DIRECTIONS) {
+    assert.equal(normalizeState({ subject: { direction: valid } }).subject.direction, valid);
+  }
+  for (const bad of ['LEFT-TO-RIGHT', 'ltr', 'rtl', 'left', 'up', '', 5, true, null, undefined, {}, []]) {
+    assert.equal(
+      normalizeState({ subject: { direction: bad } }).subject.direction,
+      'right-to-left',
+      `direction: ${String(bad)}`,
+    );
+  }
+});
+
+test('subject.walkFramesPerStep: 4〜24 に trunc + クランプ、非数値は 12', () => {
+  assert.equal(normalizeState({ subject: { walkFramesPerStep: 12 } }).subject.walkFramesPerStep, 12);
+  assert.equal(normalizeState({ subject: { walkFramesPerStep: 4 } }).subject.walkFramesPerStep, 4);
+  assert.equal(normalizeState({ subject: { walkFramesPerStep: 24 } }).subject.walkFramesPerStep, 24);
+  assert.equal(normalizeState({ subject: { walkFramesPerStep: 3.9 } }).subject.walkFramesPerStep, 4);
+  assert.equal(normalizeState({ subject: { walkFramesPerStep: 0 } }).subject.walkFramesPerStep, 4);
+  assert.equal(normalizeState({ subject: { walkFramesPerStep: -5 } }).subject.walkFramesPerStep, 4);
+  assert.equal(normalizeState({ subject: { walkFramesPerStep: 24.9 } }).subject.walkFramesPerStep, 24);
+  assert.equal(normalizeState({ subject: { walkFramesPerStep: 25 } }).subject.walkFramesPerStep, 24);
+  assert.equal(normalizeState({ subject: { walkFramesPerStep: 100 } }).subject.walkFramesPerStep, 24);
+  assert.equal(normalizeState({ subject: { walkFramesPerStep: 12.9 } }).subject.walkFramesPerStep, 12);
+  for (const bad of ['12', NaN, Infinity, -Infinity, true, null, undefined, {}, [], () => 12, 12n]) {
+    assert.equal(
+      normalizeState({ subject: { walkFramesPerStep: bad } }).subject.walkFramesPerStep,
+      DEFAULT_WALK_FRAMES_PER_STEP,
+      `walkFramesPerStep: ${String(bad)}`,
+    );
+  }
+});
+
+test('subject.runFramesPerStep: 2〜12 に trunc + クランプ、非数値は 6', () => {
+  assert.equal(normalizeState({ subject: { runFramesPerStep: 6 } }).subject.runFramesPerStep, 6);
+  assert.equal(normalizeState({ subject: { runFramesPerStep: 2 } }).subject.runFramesPerStep, 2);
+  assert.equal(normalizeState({ subject: { runFramesPerStep: 12 } }).subject.runFramesPerStep, 12);
+  assert.equal(normalizeState({ subject: { runFramesPerStep: 1.9 } }).subject.runFramesPerStep, 2);
+  assert.equal(normalizeState({ subject: { runFramesPerStep: 0 } }).subject.runFramesPerStep, 2);
+  assert.equal(normalizeState({ subject: { runFramesPerStep: -3 } }).subject.runFramesPerStep, 2);
+  assert.equal(normalizeState({ subject: { runFramesPerStep: 12.9 } }).subject.runFramesPerStep, 12);
+  assert.equal(normalizeState({ subject: { runFramesPerStep: 13 } }).subject.runFramesPerStep, 12);
+  assert.equal(normalizeState({ subject: { runFramesPerStep: 50 } }).subject.runFramesPerStep, 12);
+  assert.equal(normalizeState({ subject: { runFramesPerStep: 6.9 } }).subject.runFramesPerStep, 6);
+  for (const bad of ['6', NaN, Infinity, -Infinity, true, null, undefined, {}, [], () => 6, 6n]) {
+    assert.equal(
+      normalizeState({ subject: { runFramesPerStep: bad } }).subject.runFramesPerStep,
+      DEFAULT_RUN_FRAMES_PER_STEP,
+      `runFramesPerStep: ${String(bad)}`,
+    );
+  }
+});
+
+test('subject: 歩きと走りのコマ数は独立して保持する', () => {
+  const state = normalizeState({ subject: { walkFramesPerStep: 20, runFramesPerStep: 3 } });
+  assert.equal(state.subject.walkFramesPerStep, 20);
+  assert.equal(state.subject.runFramesPerStep, 3);
+
+  const walkOnly = normalizeState({ subject: { walkFramesPerStep: 20 } });
+  assert.equal(walkOnly.subject.walkFramesPerStep, 20);
+  assert.equal(walkOnly.subject.runFramesPerStep, 6);
+
+  const runOnly = normalizeState({ subject: { runFramesPerStep: 3 } });
+  assert.equal(runOnly.subject.walkFramesPerStep, 12);
+  assert.equal(runOnly.subject.runFramesPerStep, 3);
+});
+
+// ---------------------------------------------------------------------------
+// 15. ストア: subject 系セッター
+// ---------------------------------------------------------------------------
+
+test('setSubjectType: 有効値を反映し、無効値は false で状態不変・通知なし', () => {
+  const store = createStateStore();
+  const { record, listener } = createRecordingListener();
+  store.subscribe(listener);
+
+  for (const valid of VALID_SUBJECT_TYPES) {
+    assert.equal(store.setSubjectType(valid), true, `type: ${valid}`);
+    assert.equal(store.getState().subject.type, valid);
+  }
+  // 初期値 'ball' への同値設定は通知しないので、通知は walk と run の 2 回
+  assert.equal(record.calls, 2);
+
+  const before = store.getState();
+  for (const bad of ['ball2', 'BALL', 'Walk', '', 5, true, null, undefined, {}, [], NaN]) {
+    assert.equal(store.setSubjectType(bad), false, `type: ${String(bad)}`);
+    assert.deepEqual(store.getState(), before, `状態が変わった: ${String(bad)}`);
+  }
+  assert.equal(record.calls, 2);
+});
+
+test('setDirection: 有効値を反映し、無効値は false で状態不変・通知なし', () => {
+  const store = createStateStore();
+  const { record, listener } = createRecordingListener();
+  store.subscribe(listener);
+
+  assert.equal(store.setDirection('left-to-right'), true);
+  assert.equal(store.getState().subject.direction, 'left-to-right');
+  assert.equal(record.calls, 1);
+
+  assert.equal(store.setDirection('right-to-left'), true);
+  assert.equal(store.getState().subject.direction, 'right-to-left');
+  assert.equal(record.calls, 2);
+
+  const before = store.getState();
+  for (const bad of ['up', 'down', 'RTL', 'left', '', 5, true, null, undefined, {}, []]) {
+    assert.equal(store.setDirection(bad), false, `direction: ${String(bad)}`);
+    assert.deepEqual(store.getState(), before, `状態が変わった: ${String(bad)}`);
+  }
+  assert.equal(record.calls, 2);
+});
+
+test('setDirection: 向きを変えても引き量（mmPerFrame・inputUnit・指標）は変わらない', () => {
+  const store = createStateStore();
+  store.setMmPerFrame(42);
+  store.setKbg(2);
+  const beforeState = store.getState();
+  const beforeMetrics = store.getMetrics();
+
+  assert.equal(store.setDirection('left-to-right'), true);
+  const after = store.getState();
+  assert.equal(after.subject.direction, 'left-to-right');
+  assert.equal(after.speed.mmPerFrame, beforeState.speed.mmPerFrame);
+  assert.equal(after.speed.inputUnit, beforeState.speed.inputUnit);
+  assert.equal(after.timing.kbg, beforeState.timing.kbg);
+  assert.deepEqual(store.getMetrics(), beforeMetrics);
+  assert.deepEqual(store.getMetrics(), computeSpeedMetricsFromMm(42));
+});
+
+test('setWalkFramesPerStep: 有限数値を trunc + 4〜24 クランプ、非数値は false', () => {
+  const store = createStateStore();
+  const { record, listener } = createRecordingListener();
+  store.subscribe(listener);
+
+  assert.equal(store.setWalkFramesPerStep(16), true);
+  assert.equal(store.getState().subject.walkFramesPerStep, 16);
+  assert.equal(record.calls, 1);
+
+  assert.equal(store.setWalkFramesPerStep(30), true);
+  assert.equal(store.getState().subject.walkFramesPerStep, MAX_WALK_FRAMES_PER_STEP);
+  assert.equal(store.setWalkFramesPerStep(-5), true);
+  assert.equal(store.getState().subject.walkFramesPerStep, MIN_WALK_FRAMES_PER_STEP);
+  assert.equal(store.setWalkFramesPerStep(8.9), true);
+  assert.equal(store.getState().subject.walkFramesPerStep, 8);
+  assert.equal(store.setWalkFramesPerStep(4.9), true);
+  assert.equal(store.getState().subject.walkFramesPerStep, MIN_WALK_FRAMES_PER_STEP);
+
+  const before = store.getState();
+  for (const bad of ['12', NaN, Infinity, -Infinity, null, undefined, true, {}, [], () => 12, 12n]) {
+    assert.equal(store.setWalkFramesPerStep(bad), false, `bad: ${String(bad)}`);
+    assert.deepEqual(store.getState(), before, `状態が変わった: ${String(bad)}`);
+  }
+  // 走り側には影響しない
+  assert.equal(store.getState().subject.runFramesPerStep, 6);
+});
+
+test('setRunFramesPerStep: 有限数値を trunc + 2〜12 クランプ、非数値は false', () => {
+  const store = createStateStore();
+  const { record, listener } = createRecordingListener();
+  store.subscribe(listener);
+
+  assert.equal(store.setRunFramesPerStep(4), true);
+  assert.equal(store.getState().subject.runFramesPerStep, 4);
+  assert.equal(record.calls, 1);
+
+  assert.equal(store.setRunFramesPerStep(99), true);
+  assert.equal(store.getState().subject.runFramesPerStep, MAX_RUN_FRAMES_PER_STEP);
+  assert.equal(store.setRunFramesPerStep(0), true);
+  assert.equal(store.getState().subject.runFramesPerStep, MIN_RUN_FRAMES_PER_STEP);
+  assert.equal(store.setRunFramesPerStep(6.9), true);
+  assert.equal(store.getState().subject.runFramesPerStep, 6);
+  assert.equal(store.setRunFramesPerStep(2.9), true);
+  assert.equal(store.getState().subject.runFramesPerStep, MIN_RUN_FRAMES_PER_STEP);
+
+  const before = store.getState();
+  for (const bad of ['6', NaN, Infinity, -Infinity, null, undefined, true, {}, [], () => 6, 6n]) {
+    assert.equal(store.setRunFramesPerStep(bad), false, `bad: ${String(bad)}`);
+    assert.deepEqual(store.getState(), before, `状態が変わった: ${String(bad)}`);
+  }
+  // 歩き側には影響しない
+  assert.equal(store.getState().subject.walkFramesPerStep, 12);
+});
+
+test('subject 系セッター: 同値設定は true だが通知しない', () => {
+  const store = createStateStore();
+  const { record, listener } = createRecordingListener();
+  store.subscribe(listener);
+
+  assert.equal(store.setSubjectType('ball'), true);
+  assert.equal(store.setDirection('right-to-left'), true);
+  assert.equal(store.setWalkFramesPerStep(12), true);
+  assert.equal(store.setRunFramesPerStep(6), true);
+  assert.equal(record.calls, 0);
+});
+
+test('updateState: subject の不正値は正規化で落ちる（ゲッター例外は false）', () => {
+  const store = createStateStore({ subject: { type: 'walk', walkFramesPerStep: 20 } });
+
+  const cleaned = store.updateState({
+    subject: { type: 'dragon', walkFramesPerStep: 999, direction: 'up' },
+  });
+  assert.equal(cleaned.subject.type, 'ball');
+  assert.equal(cleaned.subject.walkFramesPerStep, MAX_WALK_FRAMES_PER_STEP);
+  assert.equal(cleaned.subject.direction, 'right-to-left');
+  assert.equal(cleaned.subject.runFramesPerStep, 6);
+
+  const hostileSubject = {};
+  Object.defineProperty(hostileSubject, 'type', {
+    get() {
+      throw new Error('boom');
+    },
+    enumerable: true,
+  });
+  const before = store.getState();
+  assert.equal(store.updateState({ subject: hostileSubject }), false);
+  assert.deepEqual(store.getState(), before);
+});
+
+// ---------------------------------------------------------------------------
+// 16. スキーマ v1 → v2 移行（subject の追加）
+// ---------------------------------------------------------------------------
+
+test('v1→v2 移行: v1 の保存データは subject を初期値で補って 2 に移行し、既存値は保持する', () => {
+  const v1Json = JSON.stringify({
+    schemaVersion: 1,
+    fps: 24,
+    frameWidthMm: 254,
+    canvasWidthPx: 1920,
+    canvasHeightPx: 1080,
+    speed: { mmPerFrame: 30, inputUnit: 'px' },
+    timing: { kbg: 2, kmodel: 3, modelOffset: 7 },
+    view: { showGrid: false, showHud: true },
+    extensions: { note: 'v1' },
+  });
+
+  const result = deserializeState(v1Json);
+  assert.equal(result.ok, true);
+  const state = result.state;
+
+  // schemaVersion は 2 に移行し、追加項目は初期値で補完される
+  assert.equal(state.schemaVersion, 2);
+  assert.deepEqual(state.subject, createDefaultState().subject);
+  assert.equal(state.subject.type, 'ball');
+  assert.equal(state.subject.direction, 'right-to-left');
+  assert.equal(state.subject.walkFramesPerStep, 12);
+  assert.equal(state.subject.runFramesPerStep, 6);
+
+  // v1 の既存の値は保持される
+  assert.equal(state.speed.mmPerFrame, 30);
+  assert.equal(state.speed.inputUnit, 'px');
+  assert.equal(state.timing.kbg, 2);
+  assert.equal(state.timing.kmodel, 3);
+  assert.equal(state.timing.modelOffset, 7);
+  assert.equal(state.view.showGrid, false);
+  assert.equal(state.view.showHud, true);
+  assert.deepEqual(state.extensions, { note: 'v1' });
+
+  // 移行後の状態は v2 として安定して往復する
+  assert.equal(serializeState(state), serializeState(deserializeState(serializeState(state)).state));
+});
+
+test('v1→v2 移行: normalizeState / createStateStore / loadJSON の全経路で同じ移行になる', () => {
+  const v1 = { schemaVersion: 1, speed: { mmPerFrame: 9 }, timing: { kbg: 3 } };
+
+  const viaNormalize = normalizeState(v1);
+  assert.equal(viaNormalize.schemaVersion, 2);
+  assert.deepEqual(viaNormalize.subject, createDefaultState().subject);
+  assert.equal(viaNormalize.speed.mmPerFrame, 9);
+  assert.equal(viaNormalize.timing.kbg, 3);
+
+  const store = createStateStore(v1);
+  assert.equal(store.getState().schemaVersion, 2);
+  assert.deepEqual(store.getState().subject, createDefaultState().subject);
+  assert.equal(store.getState().speed.mmPerFrame, 9);
+
+  const loaded = store.loadJSON(JSON.stringify(v1));
+  assert.equal(loaded.ok, true);
+  assert.equal(loaded.state.schemaVersion, 2);
+  assert.deepEqual(loaded.state.subject, createDefaultState().subject);
+  assert.equal(store.getState().speed.mmPerFrame, 9);
+  assert.equal(store.getState().timing.kbg, 3);
+});
+
+// ---------------------------------------------------------------------------
+// 17. 最終カナリア
 // ---------------------------------------------------------------------------
 
 test('最終確認: このテストファイル全体を通しても Object.prototype は汚染されていない', () => {
