@@ -87,7 +87,7 @@ test('QA: js/state.js は ASSET_VERSION 付き相対 ESM import かつ Node API 
 // ---------------------------------------------------------------------------
 
 test('QA: SCHEMA_VERSION・既定値整合性・第2〜4段階拡張データの非破壊往復', () => {
-  assert.equal(SCHEMA_VERSION, 1);
+  assert.equal(SCHEMA_VERSION, 2);
 
   const def = createDefaultState();
   assert.equal(def.schemaVersion, SCHEMA_VERSION);
