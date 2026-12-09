@@ -31,6 +31,9 @@ import {
   pxToScreensPerSec,
   computeSpeedMetricsFromMm,
   computeSpeedMetricsFromPx,
+  computeStridePxPerFrame,
+  computeStrideMmPerFrame,
+  computeStrideMetrics,
   formatMetric,
 } from '../js/units.js?v=1.0';
 
@@ -337,4 +340,79 @@ test('formatMetric: 換算結果を表示できる', () => {
   assert.equal(formatMetric(mmToScreensPerSec(5)), '0.47');
   assert.equal(formatMetric(mmToPx(254)), '1920.00');
   assert.equal(formatMetric(mmToScreensPerSec(254)), '24.00');
+});
+
+// ---------------------------------------------------------------------------
+// 足が滑らない引き量（歩幅 ÷ 1歩のコマ数）
+// ---------------------------------------------------------------------------
+
+test('足が滑らない引き量: 代表値 160px・12コマ', () => {
+  closeTo(computeStridePxPerFrame(160, 12), 160 / 12);
+  closeTo(computeStrideMmPerFrame(160, 12), ((160 / 12) * 254) / 1920);
+  // 13.333…px/コマ
+  closeTo(computeStridePxPerFrame(160, 12), 13.333333333333334, 1e-9);
+});
+
+test('足が滑らない引き量: 走りの代表値 120px・6コマ は 20px/コマ', () => {
+  assert.equal(computeStridePxPerFrame(120, 6), 20);
+  closeTo(computeStrideMmPerFrame(120, 6), (20 * 254) / 1920);
+});
+
+test('足が滑らない引き量: 1コマあたりは歩幅 ÷ コマ数', () => {
+  for (const [stride, frames] of [
+    [96, 12],
+    [192, 12],
+    [160, 6],
+    [240, 8],
+    [254, 1],
+  ]) {
+    closeTo(computeStridePxPerFrame(stride, frames), stride / frames);
+  }
+});
+
+test('足が滑らない引き量: mm/コマ は既存の px→mm 換算と一致する', () => {
+  for (const [stride, frames] of [
+    [160, 12],
+    [120, 6],
+    [96, 12],
+    [254, 2],
+  ]) {
+    const px = computeStridePxPerFrame(stride, frames);
+    closeTo(computeStrideMmPerFrame(stride, frames), pxToMm(px));
+  }
+});
+
+test('足が滑らない引き量: 向きに関係なく正の大きさ', () => {
+  // 符号は呼び出し側が付ける前提なので、常に正（0 以上）を返す。
+  for (const frames of [1, 2, 6, 12]) {
+    assert.ok(computeStridePxPerFrame(160, frames) > 0);
+    assert.ok(computeStrideMmPerFrame(160, frames) > 0);
+  }
+  // 歩幅 0 は 0（負の大きさにはしない）
+  assert.ok(Object.is(computeStridePxPerFrame(0, 12), 0));
+});
+
+test('足が滑らない引き量: 歩幅が負・有限数値でない場合は 0', () => {
+  for (const stride of [-1, -160, NaN, Infinity, -Infinity, '160', null, undefined, {}, []]) {
+    assert.equal(computeStridePxPerFrame(stride, 12), 0);
+    assert.equal(computeStrideMmPerFrame(stride, 12), 0);
+  }
+});
+
+test('足が滑らない引き量: 1歩のコマ数が正の整数でない場合は 0', () => {
+  for (const frames of [0, -1, -12, 1.5, 12.5, NaN, Infinity, '12', null, undefined, {}, []]) {
+    assert.equal(computeStridePxPerFrame(160, frames), 0);
+    assert.equal(computeStrideMmPerFrame(160, frames), 0);
+    assert.deepEqual(computeStrideMetrics(160, frames), { pxPerFrame: 0, mmPerFrame: 0 });
+  }
+});
+
+test('足が滑らない引き量: computeStrideMetrics は px と mm の両方を返す', () => {
+  const metrics = computeStrideMetrics(160, 12);
+  assert.deepEqual(Object.keys(metrics), ['pxPerFrame', 'mmPerFrame']);
+  closeTo(metrics.pxPerFrame, 160 / 12);
+  closeTo(metrics.mmPerFrame, pxToMm(160 / 12));
+  // 不正入力は両方 0
+  assert.deepEqual(computeStrideMetrics(-160, 12), { pxPerFrame: 0, mmPerFrame: 0 });
+  assert.deepEqual(computeStrideMetrics(160, 0), { pxPerFrame: 0, mmPerFrame: 0 });
 });
