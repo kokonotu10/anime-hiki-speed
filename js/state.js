@@ -6,6 +6,10 @@
  * 接地マーカー・オニオンスキン、URL パラメータ・JSON 入出力）は
  * 各セクションと extensions を破壊的変更なしで追加できる構造を前提とする。
  *
+ * 修正1（スキーマ v2）：subject セクション（被写体の種類・進む向き・
+ * 歩き/走りの1歩のコマ数）を追加。向きは符号ではなくこの状態で持ち、
+ * 引き量の数値そのものは向きで変えない（符号は描画側の責務）。
+ *
  * 依存ゼロ。DOM やグローバル状態には触れない。
  * すべての公開関数は不正入力に対して例外を投げない。
  */
@@ -27,8 +31,44 @@ import {
   computeSpeedMetricsFromMm,
 } from './units.js?v=1.0';
 
-/** 状態スキーマのバージョン（serializeState / deserializeState の互換判定に使う） */
-export const SCHEMA_VERSION = 1;
+/**
+ * 状態スキーマのバージョン（serializeState / deserializeState の互換判定に使う）
+ *
+ * v2（修正1）：subject（被写体の種類・進む向き・歩き/走りの1歩のコマ数）を追加。
+ * v1 の保存データには subject がないため、normalizeState が subject を初期値で
+ * 補って v2 へ移行する（v1 の speed / timing / view / extensions は保持する）。
+ */
+export const SCHEMA_VERSION = 2;
+
+/** 被写体の種類の有効値（球・歩き・走り） */
+export const VALID_SUBJECT_TYPES = Object.freeze(['ball', 'walk', 'run']);
+
+/** 被写体の種類の初期値 */
+export const DEFAULT_SUBJECT_TYPE = 'ball';
+
+/** 進む向きの有効値（画面上で被写体が進む方向） */
+export const VALID_DIRECTIONS = Object.freeze(['right-to-left', 'left-to-right']);
+
+/** 進む向きの初期値（被写体が画面の右から左へ進む） */
+export const DEFAULT_DIRECTION = 'right-to-left';
+
+/** 歩きの1歩にかかるコマ数の下限 */
+export const MIN_WALK_FRAMES_PER_STEP = 4;
+
+/** 歩きの1歩にかかるコマ数の上限 */
+export const MAX_WALK_FRAMES_PER_STEP = 24;
+
+/** 歩きの1歩にかかるコマ数の初期値 */
+export const DEFAULT_WALK_FRAMES_PER_STEP = 12;
+
+/** 走りの1歩にかかるコマ数の下限 */
+export const MIN_RUN_FRAMES_PER_STEP = 2;
+
+/** 走りの1歩にかかるコマ数の上限 */
+export const MAX_RUN_FRAMES_PER_STEP = 12;
+
+/** 走りの1歩にかかるコマ数の初期値 */
+export const DEFAULT_RUN_FRAMES_PER_STEP = 6;
 
 /** extensions の再帰クローンで除外するキー（プロトタイプ汚染防止） */
 const DANGEROUS_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
@@ -163,6 +203,68 @@ function normalizeModelOffset(value) {
 }
 
 /**
+ * 被写体の種類を正規化する。VALID_SUBJECT_TYPES 内の値のみ許可、それ以外は 'ball'。
+ * @param {unknown} value
+ * @returns {'ball' | 'walk' | 'run'}
+ */
+function normalizeSubjectType(value) {
+  return VALID_SUBJECT_TYPES.includes(value) ? value : DEFAULT_SUBJECT_TYPE;
+}
+
+/**
+ * 進む向きを正規化する。VALID_DIRECTIONS 内の値のみ許可、それ以外は既定（右から左）。
+ * @param {unknown} value
+ * @returns {'right-to-left' | 'left-to-right'}
+ */
+function normalizeDirection(value) {
+  return VALID_DIRECTIONS.includes(value) ? value : DEFAULT_DIRECTION;
+}
+
+/**
+ * 1歩のコマ数を正規化する。有限数値は Math.trunc → min..max にクランプ
+ * （modelOffset と同じ「丸める」流儀）。それ以外（未指定・非数値・NaN・Infinity・
+ * 文字列など）は既定値。
+ * @param {unknown} value
+ * @param {number} min 下限
+ * @param {number} max 上限
+ * @param {number} fallback 既定値
+ * @returns {number}
+ */
+function normalizeFramesPerStep(value, min, max, fallback) {
+  if (!isFiniteNumber(value)) return fallback;
+  const truncated = Math.trunc(value);
+  return Math.min(max, Math.max(min, truncated));
+}
+
+/**
+ * 歩きの1歩のコマ数を正規化する（4〜24、既定値 12）。
+ * @param {unknown} value
+ * @returns {number}
+ */
+function normalizeWalkFramesPerStep(value) {
+  return normalizeFramesPerStep(
+    value,
+    MIN_WALK_FRAMES_PER_STEP,
+    MAX_WALK_FRAMES_PER_STEP,
+    DEFAULT_WALK_FRAMES_PER_STEP,
+  );
+}
+
+/**
+ * 走りの1歩のコマ数を正規化する（2〜12、既定値 6）。
+ * @param {unknown} value
+ * @returns {number}
+ */
+function normalizeRunFramesPerStep(value) {
+  return normalizeFramesPerStep(
+    value,
+    MIN_RUN_FRAMES_PER_STEP,
+    MAX_RUN_FRAMES_PER_STEP,
+    DEFAULT_RUN_FRAMES_PER_STEP,
+  );
+}
+
+/**
  * 表示トグルを正規化する。boolean のみ受け付け、それ以外は true。
  * @param {unknown} value
  * @returns {boolean}
@@ -180,6 +282,7 @@ function normalizeStateImpl(raw) {
   const source = isPlainObject(raw) ? raw : {};
   const speedSource = isPlainObject(source.speed) ? source.speed : {};
   const timingSource = isPlainObject(source.timing) ? source.timing : {};
+  const subjectSource = isPlainObject(source.subject) ? source.subject : {};
   const viewSource = isPlainObject(source.view) ? source.view : {};
 
   return {
@@ -196,6 +299,12 @@ function normalizeStateImpl(raw) {
       kbg: normalizeKoma(timingSource.kbg),
       kmodel: normalizeKoma(timingSource.kmodel),
       modelOffset: normalizeModelOffset(timingSource.modelOffset),
+    },
+    subject: {
+      type: normalizeSubjectType(subjectSource.type),
+      direction: normalizeDirection(subjectSource.direction),
+      walkFramesPerStep: normalizeWalkFramesPerStep(subjectSource.walkFramesPerStep),
+      runFramesPerStep: normalizeRunFramesPerStep(subjectSource.runFramesPerStep),
     },
     view: {
       showGrid: normalizeBoolean(viewSource.showGrid),
@@ -462,7 +571,84 @@ export function createStateStore(initialState) {
     },
 
     /**
-     * 現在状態に部分オブジェクト（speed / timing / view / extensions）を
+     * 被写体の種類を設定する。VALID_SUBJECT_TYPES（'ball' | 'walk' | 'run'）内の
+     * 値のみ受理。同値設定でも true を返すが、通知は状態が変わったときだけ行う。
+     * @param {unknown} type
+     * @returns {boolean} 有効な値として受理・反映したかどうか
+     */
+    setSubjectType(type) {
+      if (!VALID_SUBJECT_TYPES.includes(type)) return false;
+      applyNext(
+        normalizeState({
+          ...current,
+          subject: { ...current.subject, type },
+        }),
+      );
+      return true;
+    },
+
+    /**
+     * 進む向きを設定する。VALID_DIRECTIONS（'right-to-left' | 'left-to-right'）内の
+     * 値のみ受理。引き量（mmPerFrame・指標）は向きで変えない（符号は描画側の責務）。
+     * 同値設定でも true を返すが、通知は状態が変わったときだけ行う。
+     * @param {unknown} direction
+     * @returns {boolean} 有効な値として受理・反映したかどうか
+     */
+    setDirection(direction) {
+      if (!VALID_DIRECTIONS.includes(direction)) return false;
+      applyNext(
+        normalizeState({
+          ...current,
+          subject: { ...current.subject, direction },
+        }),
+      );
+      return true;
+    },
+
+    /**
+     * 歩きの1歩のコマ数を設定する。有限数値のみ受理
+     * （Math.trunc → 4..24 にクランプ）。同値設定でも true を返すが、
+     * 通知は状態が変わったときだけ行う。
+     * @param {unknown} frames
+     * @returns {boolean} 有効な値として受理・反映したかどうか
+     */
+    setWalkFramesPerStep(frames) {
+      if (!isFiniteNumber(frames)) return false;
+      applyNext(
+        normalizeState({
+          ...current,
+          subject: {
+            ...current.subject,
+            walkFramesPerStep: normalizeWalkFramesPerStep(frames),
+          },
+        }),
+      );
+      return true;
+    },
+
+    /**
+     * 走りの1歩のコマ数を設定する。有限数値のみ受理
+     * （Math.trunc → 2..12 にクランプ）。同値設定でも true を返すが、
+     * 通知は状態が変わったときだけ行う。
+     * @param {unknown} frames
+     * @returns {boolean} 有効な値として受理・反映したかどうか
+     */
+    setRunFramesPerStep(frames) {
+      if (!isFiniteNumber(frames)) return false;
+      applyNext(
+        normalizeState({
+          ...current,
+          subject: {
+            ...current.subject,
+            runFramesPerStep: normalizeRunFramesPerStep(frames),
+          },
+        }),
+      );
+      return true;
+    },
+
+    /**
+     * 現在状態に部分オブジェクト（speed / timing / subject / view / extensions）を
      * 安全にマージし、normalizeState を通して通知する。未知キーは無視。
      * extensions は置換（汚染防止は normalizeState が担う）。
      * パッチの読み取りや正規化に失敗した（例外を投げるゲッター等の）ときは、
@@ -483,6 +669,10 @@ export function createStateStore(initialState) {
           timing: {
             ...current.timing,
             ...(isPlainObject(patch.timing) ? patch.timing : {}),
+          },
+          subject: {
+            ...current.subject,
+            ...(isPlainObject(patch.subject) ? patch.subject : {}),
           },
           view: {
             ...current.view,
