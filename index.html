@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="アニメーションの引き速度をコマ打ち・開始オフセットと合わせて手元で確認する、24fps 固定のローカル検証ツール（第1段階）。">
+  <meta name="theme-color" content="#14181f">
+  <title>アニメ引き速度検証ツール</title>
+  <link rel="stylesheet" href="./style.css?v=1.0">
+</head>
+<body>
+  <a class="skip-link" href="#app-main">本文へスキップ</a>
+
+  <header class="app-header">
+    <div class="app-shell app-header-inner">
+      <div class="app-title-block">
+        <h1 class="app-title">アニメ引き速度検証ツール</h1>
+        <p class="app-subtitle">24fps 固定 / 第1段階</p>
+      </div>
+      <dl class="readout-bar">
+        <div class="readout-item">
+          <dt>現在</dt>
+          <dd><span id="readout-frame" class="readout-value">0</span><span class="readout-unit">コマ</span></dd>
+        </div>
+        <div class="readout-item">
+          <dt>背景</dt>
+          <dd><span id="readout-bg-frame" class="readout-value">0</span><span class="readout-unit">コマ</span></dd>
+        </div>
+        <div class="readout-item">
+          <dt>球</dt>
+          <dd><span id="readout-model-frame" class="readout-value">0</span><span class="readout-unit">コマ</span></dd>
+        </div>
+      </dl>
+    </div>
+  </header>
+
+  <main id="app-main" class="app-shell app-main" tabindex="-1">
+    <!-- プレビュー：キャンバスと再生操作 -->
+    <section class="preview-panel control-card" aria-labelledby="heading-preview">
+      <h2 id="heading-preview">プレビュー</h2>
+      <div class="canvas-frame">
+        <canvas id="stage-canvas" width="1920" height="1080" aria-label="引き速度プレビューキャンバス"></canvas>
+      </div>
+      <div class="playback-bar">
+        <button id="btn-play-pause" type="button" aria-pressed="false">再生</button>
+        <button id="btn-reset" type="button">0コマに戻す</button>
+      </div>
+    </section>
+
+    <!-- 設定パネル群：第2〜4段階（カメラ設定・レイヤー切替・モデル切替・URL/JSON共有）のパネルを増やす場合は
+         この control-grid の中に <section class="control-card"> を追加する -->
+    <div class="control-grid">
+      <section class="control-card" aria-labelledby="heading-speed">
+        <h2 id="heading-speed">引き速度・単位換算</h2>
+        <p class="card-note">1コマあたりの引き量（mm・px）を設定すると、1秒間に画面幅の何倍進むかを「画面/秒」で表示します。</p>
+
+        <div class="field-grid">
+          <div class="field">
+            <label for="input-mm-per-frame">引き速度（mm/コマ）</label>
+            <input id="input-mm-per-frame" type="number" inputmode="decimal" min="0" max="500" step="0.1" value="5.00">
+          </div>
+          <div class="field">
+            <label for="input-px-per-frame">引き速度（px/コマ）</label>
+            <input id="input-px-per-frame" type="number" inputmode="decimal" min="0" max="3779.53" step="0.1" value="37.80">
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="slider-mm-per-frame">引き速度の調整スライダー（mm/コマ・0〜50）</label>
+          <input id="slider-mm-per-frame" type="range" min="0" max="50" step="0.5" value="5">
+        </div>
+
+        <output id="output-screens-per-sec" for="input-mm-per-frame input-px-per-frame" class="stat-output">0.47 画面/秒</output>
+        <p id="output-frame-spec" class="spec-note">基準：24fps 固定 ／ 10インチ（254mm）＝ 1920px</p>
+      </section>
+
+      <section class="control-card" aria-labelledby="heading-koma">
+        <h2 id="heading-koma">コマ打ち・開始オフセット</h2>
+        <p class="card-note">背景と球、それぞれの動きのコマ数と、球のスタート位置のずれを設定します。</p>
+
+        <div class="subgroup">
+          <h3 class="subgroup-title">背景のコマ打ち</h3>
+          <div id="group-kbg" class="koma-group" role="group" aria-label="背景のコマ打ち">
+            <button type="button" data-kbg="1" aria-pressed="true">1コマ</button>
+            <button type="button" data-kbg="2" aria-pressed="false">2コマ</button>
+            <button type="button" data-kbg="3" aria-pressed="false">3コマ</button>
+          </div>
+        </div>
+
+        <div class="subgroup">
+          <h3 class="subgroup-title">球のコマ打ち</h3>
+          <div id="group-kmodel" class="koma-group" role="group" aria-label="球のコマ打ち">
+            <button type="button" data-kmodel="1" aria-pressed="true">1コマ</button>
+            <button type="button" data-kmodel="2" aria-pressed="false">2コマ</button>
+            <button type="button" data-kmodel="3" aria-pressed="false">3コマ</button>
+          </div>
+        </div>
+
+        <div class="subgroup">
+          <h3 class="subgroup-title">球の開始ずれ（オフセット）</h3>
+          <div class="field">
+            <label for="input-model-offset">開始オフセット（コマ数 0〜23）</label>
+            <input id="input-model-offset" type="number" inputmode="numeric" min="0" max="23" step="1" value="0">
+          </div>
+          <div id="group-model-offset" class="koma-group" role="group" aria-label="開始オフセット クイック選択">
+            <button type="button" data-offset="0" aria-pressed="true">0コマ</button>
+            <button type="button" data-offset="1" aria-pressed="false">+1コマ</button>
+            <button type="button" data-offset="2" aria-pressed="false">+2コマ</button>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <footer class="app-footer">
+    <div class="app-shell">
+      <p class="app-footer-note">アニメ引き速度検証ツール — 第1段階（ビルド不要・完全ローカルで動作）</p>
+    </div>
+  </footer>
+
+  <script type="module" src="./main.js?v=1.0"></script>
+</body>
+</html>
