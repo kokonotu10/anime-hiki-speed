@@ -1,0 +1,588 @@
+/* ==========================================================================
+   アニメ引き速度検証ツール — 第1段階 UI（素の CSS・ビルド不要）
+   暗めのスタジオ調テーマ。外部リソース（CDN・Webフォント・画像）は一切使わない。
+   ========================================================================== */
+
+/* --------------------------------------------------------------------------
+   1. テーマ変数（:root カスタムプロパティ）
+   -------------------------------------------------------------------------- */
+:root {
+  color-scheme: dark;
+
+  /* 基本 色（スタジオ調ダーク） */
+  --color-bg:            #14181f;  /* 画面全体の背景 */
+  --color-surface:       #1d232c;  /* パネル（カード）背景 */
+  --color-surface-2:     #232b36;  /* ボタンなど一段明るい面 */
+  --color-surface-3:     #2a3441;  /* ホバー時の面 */
+  --color-surface-sink:  #10141b;  /* 入力欄など沈み込んだ面 */
+  --color-border:        #313c4a;
+  --color-border-strong: #46546a;
+
+  /* 文字 */
+  --color-text:       #e9eef5;
+  --color-text-muted: #9aa8b6;
+  --color-text-faint: #6d7a89;
+
+  /* アクセント */
+  --color-accent:      #38d9f0;  /* 明るいシアン：選択中 */
+  --color-accent-soft: #7fe3f7;
+  --color-accent-ink:  #0b2430;  /* シアンの上に載せる文字色 */
+  --color-warn:        #ffb454;  /* アンバー：再生中・注目値 */
+  --color-warn-strong: #ffcd87;
+  --color-warn-ink:    #2a1c07;
+
+  /* ステージ（キャンバス枠内の空舞台） */
+  --color-stage-bg:   #0b0e13;
+  --color-stage-grid: rgba(56, 217, 240, 0.05);
+
+  /* フォーカスリング */
+  --color-focus: #7fe3f7;
+
+  /* 間隔 */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 16px;
+  --space-4: 24px;
+  --space-5: 32px;
+
+  /* 角丸 */
+  --radius-1: 6px;
+  --radius-2: 10px;
+  --radius-3: 14px;
+  --radius-pill: 999px;
+
+  /* 影 */
+  --shadow-1: 0 2px 8px rgba(0, 0, 0, 0.35);
+  --shadow-2: 0 8px 24px rgba(0, 0, 0, 0.45);
+
+  /* その他 */
+  --touch-min: 44px;          /* タッチできる部品の最小サイズ */
+  --container-max: 1400px;   /* コンテンツの最大幅 */
+  --font-body: system-ui, "Segoe UI", "Hiragino Kaku Gothic ProN",
+    "Yu Gothic UI", Meiryo, sans-serif;
+}
+
+/* --------------------------------------------------------------------------
+   2. ベース（box-sizing / body）
+   -------------------------------------------------------------------------- */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-family: var(--font-body);
+  font-size: 16px;
+  line-height: 1.7;
+}
+
+@supports (min-height: 100dvh) {
+  body { min-height: 100dvh; }
+}
+
+/* キーボード操作時のフォーカスリングを明確に */
+:focus-visible {
+  outline: 3px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+/* --------------------------------------------------------------------------
+   3. 共通レイアウト（シェル・ヘッダー・フッター）
+   -------------------------------------------------------------------------- */
+.app-shell {
+  width: 100%;
+  max-width: var(--container-max);
+  margin-inline: auto;
+  padding-inline: var(--space-3);
+}
+
+.app-header {
+  background: var(--color-surface);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.app-header-inner {
+  display: flex;
+  flex-wrap: wrap;            /* 狭い画面ではタイトルとステータスが折り返す */
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
+  padding-block: var(--space-3);
+}
+
+.app-title-block {
+  min-width: 0;
+}
+
+.app-title {
+  margin: 0;
+  font-size: 1.22rem;
+  line-height: 1.35;
+  letter-spacing: 0.02em;
+}
+
+.app-subtitle {
+  margin: 2px 0 0;
+  color: var(--color-text-muted);
+  font-size: 0.85rem;
+}
+
+/* 再生フレーム表示バー（折り返し可なのでスマホでも横スクロールしない） */
+.readout-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0;
+}
+
+.readout-item {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 5px 14px;
+  background: var(--color-surface-sink);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-pill);
+  white-space: nowrap;
+}
+
+.readout-item dt {
+  color: var(--color-text-muted);
+  font-size: 0.78rem;
+}
+
+.readout-item dd {
+  display: flex;
+  align-items: baseline;
+  gap: 3px;
+  margin: 0;
+}
+
+.readout-value {
+  font-size: 1.12rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;  /* 数字の幅を揃えてチラつきを防ぐ */
+}
+
+.readout-unit {
+  color: var(--color-text-muted);
+  font-size: 0.7rem;
+  font-weight: 600;
+}
+
+.app-footer {
+  margin-top: var(--space-4);
+  background: var(--color-surface);
+  border-top: 1px solid var(--color-border);
+}
+
+.app-footer-note {
+  margin: 0;
+  padding-block: var(--space-3);
+  color: var(--color-text-faint);
+  font-size: 0.8rem;
+}
+
+/* --------------------------------------------------------------------------
+   4. メインレイアウト（プレビュー + 設定カード）
+   -------------------------------------------------------------------------- */
+.app-main {
+  flex: 1;                    /* フッターを画面下に押し下げる */
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);  /* はみ出し防止に minmax(0, 1fr) */
+  gap: var(--space-3);
+  align-content: start;
+  padding-block: var(--space-3);
+}
+
+/* 設定カード群：スマホ1列 → 広い画面で自動的に複数列 */
+.control-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: var(--space-3);
+  align-items: start;
+}
+
+/* --------------------------------------------------------------------------
+   5. カード（control-card）
+   -------------------------------------------------------------------------- */
+.control-card {
+  min-width: 0;               /* grid 子要素の内容はみ出し防止 */
+  padding: var(--space-3);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-3);
+  box-shadow: var(--shadow-1);
+}
+
+.control-card > h2 {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-1);
+  font-size: 1.08rem;
+  line-height: 1.4;
+}
+
+.control-card > h2::before {
+  content: "";
+  flex: none;
+  width: 4px;
+  height: 16px;
+  border-radius: 2px;
+  background: var(--color-accent);
+}
+
+.card-note {
+  margin: 0 0 var(--space-3);
+  color: var(--color-text-muted);
+  font-size: 0.88rem;
+}
+
+.subgroup {
+  min-width: 0;
+  margin-block: 0 var(--space-3);
+}
+
+.subgroup + .subgroup {
+  padding-top: var(--space-3);
+  border-top: 1px dashed var(--color-border);
+}
+
+.subgroup:last-child {
+  margin-bottom: 0;
+}
+
+.subgroup-title {
+  margin: 0 0 var(--space-2);
+  font-size: 0.95rem;
+  color: var(--color-text);
+}
+
+/* --------------------------------------------------------------------------
+   6. プレビュー（キャンバスと再生操作）
+   -------------------------------------------------------------------------- */
+.preview-panel > h2 {
+  margin-bottom: var(--space-2);
+}
+
+.canvas-frame {
+  overflow: hidden;           /* 角丸でキャンバスの角をクリップするため */
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-2);
+  background:
+    repeating-linear-gradient(0deg,  var(--color-stage-grid) 0 1px, transparent 1px 48px),
+    repeating-linear-gradient(90deg, var(--color-stage-grid) 0 1px, transparent 1px 48px),
+    var(--color-stage-bg);
+}
+
+/* 内部解像度は 1920x1080 固定。CSS で 16:9 を保ったまま縮小表示 */
+#stage-canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 9;
+}
+
+.playback-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+
+.playback-bar button {
+  flex: 1 1 auto;
+  max-width: 320px;
+  font-weight: 700;
+}
+
+/* 再生ボタン：大きく・目立たせて「押せる感」を出す */
+#btn-play-pause {
+  min-width: 132px;
+}
+
+/* --------------------------------------------------------------------------
+   7. ボタン共通と状態（hover / active / disabled / aria-pressed）
+   -------------------------------------------------------------------------- */
+button {
+  font: inherit;
+  color: var(--color-text);
+  background: var(--color-surface-2);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-2);
+  min-height: var(--touch-min);   /* タッチしやすい最小サイズ */
+  min-width: var(--touch-min);
+  padding: var(--space-2) var(--space-3);
+  cursor: pointer;
+  touch-action: manipulation;    /* ダブルタップでの拡大を防ぐ */
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease,
+    box-shadow 140ms ease,
+    transform 80ms ease;
+}
+
+button:hover {
+  background: var(--color-surface-3);
+  border-color: var(--color-accent);
+}
+
+button:active {
+  transform: translateY(1px);
+}
+
+button:disabled,
+button[disabled] {
+  opacity: 0.45;
+  cursor: not-allowed;
+  transform: none;
+}
+
+/* 選択中（押下状態）：シアンで一目でわかるように */
+button[aria-pressed="true"] {
+  background: var(--color-accent);
+  border-color: var(--color-accent-soft);
+  color: var(--color-accent-ink);
+  font-weight: 700;
+}
+
+button[aria-pressed="true"]:hover {
+  background: var(--color-accent-soft);
+}
+
+/* 再生中はアンバー：選択中（シアン）と区別して再生状態が一目でわかるように */
+#btn-play-pause[aria-pressed="true"] {
+  background: var(--color-warn);
+  border-color: var(--color-warn-strong);
+  color: var(--color-warn-ink);
+  animation: playing-pulse 2.4s ease-in-out infinite;
+}
+
+#btn-play-pause[aria-pressed="true"]:hover {
+  background: var(--color-warn-strong);
+}
+
+@keyframes playing-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(255, 180, 84, 0.5); }
+  50%      { box-shadow: 0 0 0 7px rgba(255, 180, 84, 0); }
+}
+
+/* コマ打ち・オフセットの選択ボタン群：基本3個で1行、狭い時は折り返す */
+.koma-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.koma-group button {
+  flex: 1 1 84px;
+  max-width: 160px;
+}
+
+/* --------------------------------------------------------------------------
+   8. フォーム部品（label / input / output）
+   -------------------------------------------------------------------------- */
+label {
+  display: block;
+  margin-bottom: var(--space-1);
+  font-size: 0.92rem;
+  font-weight: 600;
+}
+
+.field {
+  min-width: 0;
+  margin-block: 0 var(--space-3);
+}
+
+/* mm / px の2入力：並べられる余裕があれば2列、なければ1列 */
+.field-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: var(--space-3);
+  margin-block: 0 var(--space-3);
+}
+
+.field-grid .field {
+  margin: 0;
+}
+
+input {
+  font: inherit;
+  color: var(--color-text);
+  background: var(--color-surface-sink);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-1);
+}
+
+input[type="number"] {
+  display: block;
+  width: 100%;
+  min-height: var(--touch-min);
+  padding: 6px 12px;
+  font-size: 16px;             /* 16px 未満だと iOS でフォーカス時に拡大する */
+  font-variant-numeric: tabular-nums;
+}
+
+input[type="number"]:hover {
+  border-color: var(--color-accent);
+}
+
+input:disabled,
+input[disabled] {
+  opacity: 0.45;
+}
+
+/* レンジスライダー：ダークテーマに合わせて整える */
+input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: var(--touch-min);     /* タッチ目標として十分な高さ */
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+input[type="range"]::-webkit-slider-runnable-track {
+  height: 12px;
+  border-radius: var(--radius-pill);
+  background: var(--color-surface-sink);
+  border: 1px solid var(--color-border);
+}
+
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 28px;
+  height: 28px;
+  margin-top: -9px;             /* トラックの中心に合わせる */
+  border-radius: 50%;
+  background: var(--color-accent);
+  border: 2px solid var(--color-accent-ink);
+}
+
+input[type="range"]::-moz-range-track {
+  height: 12px;
+  border-radius: var(--radius-pill);
+  background: var(--color-surface-sink);
+  border: 1px solid var(--color-border);
+}
+
+input[type="range"]::-moz-range-progress {
+  height: 12px;
+  border-radius: var(--radius-pill);
+  background: var(--color-accent);
+}
+
+input[type="range"]::-moz-range-thumb {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--color-accent);
+  border: 2px solid var(--color-accent-ink);
+}
+
+/* 注目値（画面/秒）と基準の表記 */
+.stat-output {
+  display: block;
+  margin: 0 0 var(--space-2);
+  padding: 12px 16px;
+  background: rgba(255, 180, 84, 0.1);
+  border: 1px solid rgba(255, 180, 84, 0.45);
+  border-radius: var(--radius-2);
+  color: var(--color-warn-strong);
+  font-size: 1.25rem;
+  font-weight: 800;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+}
+
+.spec-note {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 0.85rem;
+}
+
+/* --------------------------------------------------------------------------
+   9. スキップリンク（キーボード利用者向け）
+   -------------------------------------------------------------------------- */
+.skip-link {
+  position: fixed;
+  top: var(--space-2);
+  left: var(--space-2);
+  z-index: 100;
+  padding: 10px 16px;
+  background: var(--color-accent);
+  color: var(--color-accent-ink);
+  border-radius: var(--radius-1);
+  font-weight: 700;
+  text-decoration: none;
+  transform: translateY(-200%);  /* 通常時は画面の外に出しておく */
+}
+
+.skip-link:focus {
+  transform: translateY(0);
+}
+
+/* スキップリンクでメインに飛んだ際はフォーカスリングを出さない */
+#app-main:focus {
+  outline: none;
+}
+
+/* --------------------------------------------------------------------------
+   10. ブレークポイント：タブレット（768px 以上）
+   -------------------------------------------------------------------------- */
+@media (min-width: 768px) {
+  .app-shell { padding-inline: var(--space-4); }
+  .app-main { gap: var(--space-4); padding-block: var(--space-4); }
+  .control-grid { gap: var(--space-4); }
+  .app-title { font-size: 1.45rem; }
+  .readout-value { font-size: 1.2rem; }
+}
+
+/* --------------------------------------------------------------------------
+   11. ブレークポイント：PC（1280px 以上）プレビュー左 + 設定右の2列
+   -------------------------------------------------------------------------- */
+@media (min-width: 1280px) {
+  .app-shell { padding-inline: var(--space-5); }
+  .app-main {
+    grid-template-columns: minmax(0, 1fr) clamp(340px, 30vw, 440px);
+    align-items: start;
+  }
+
+  /* 右側の設定カードは1列に積む（今後パネルが増えてもこの列へ追加） */
+  .control-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-3);
+  }
+}
+
+/* --------------------------------------------------------------------------
+   12. 視覚効果の抑制設定（prefers-reduced-motion）を尊重
+   -------------------------------------------------------------------------- */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
