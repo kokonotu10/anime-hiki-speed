@@ -5,7 +5,12 @@
  * 24fps 仮想クロック（js/clock.js）・Canvas 2D レンダラ（js/renderer.js）を
  * UI へ配線する（第1段階・最終結合）。
  *
- * - 依存ゼロ・ビルド不要。index.html は <script type="module" src="./main.js?v=1.0">
+ * 修正1 チケットD：被写体（球／歩き／走り）・進む向き・1歩のコマ数の UI を
+ * state.subject へ結線し、renderFrame へ subject / direction / framesPerStep
+ * を渡す。あわせて「足が滑らない引き量の目安」（歩幅 ÷ 1歩のコマ数）を
+ * mm/コマ・px/コマで表示する（いまの引き量へは自動合わせしない）。
+ *
+ * - 依存ゼロ・ビルド不要。index.html は <script type="module" src="./main.js?v=1.1">
  *   で読み込む。
  * - Node.js（node:test）から import しても自動起動しない。自動起動は
  *   document / window が存在するブラウザ環境かつ #stage-canvas があるときのみ。
@@ -17,11 +22,23 @@
  *   すべて解放する（リーク防止）。
  */
 
-import { CANVAS_WIDTH_PX, CANVAS_HEIGHT_PX } from './js/constants.js?v=1.0';
-import { formatMetric } from './js/units.js?v=1.0';
-import { createVirtualClock } from './js/clock.js?v=1.0';
-import { createStateStore } from './js/state.js?v=1.0';
-import { createRenderer } from './js/renderer.js?v=1.0';
+import { CANVAS_WIDTH_PX, CANVAS_HEIGHT_PX } from './js/constants.js?v=1.1';
+import {
+  formatMetric,
+  clampPxPerFrame,
+  pxToMm,
+  computeStridePxPerFrame,
+} from './js/units.js?v=1.1';
+import { createVirtualClock } from './js/clock.js?v=1.1';
+import {
+  createStateStore,
+  MIN_WALK_FRAMES_PER_STEP,
+  MAX_WALK_FRAMES_PER_STEP,
+  MIN_RUN_FRAMES_PER_STEP,
+  MAX_RUN_FRAMES_PER_STEP,
+} from './js/state.js?v=1.1';
+import { createRenderer } from './js/renderer.js?v=1.1';
+import { FIGURE_STRIDE_PX } from './js/figure.js?v=1.1';
 
 /** Space キー（event.key） */
 const SPACE_KEY = ' ';
@@ -82,6 +99,12 @@ function parseDataNumber(el, key) {
   return parseInputNumber(raw);
 }
 
+/** 歩き・走りの1歩のコマ数の入力範囲（js/state.js の定数と同じ値） */
+const SUBJECT_FRAME_RANGES = Object.freeze({
+  walk: { min: MIN_WALK_FRAMES_PER_STEP, max: MAX_WALK_FRAMES_PER_STEP },
+  run: { min: MIN_RUN_FRAMES_PER_STEP, max: MAX_RUN_FRAMES_PER_STEP },
+});
+
 /**
  * アプリ全体を組み立てて操作ハンドルを返す。
  *
@@ -114,13 +137,22 @@ export function createApp(options = {}) {
   const readoutFrame = getElementByIdSafe(doc, 'readout-frame');
   const readoutBgFrame = getElementByIdSafe(doc, 'readout-bg-frame');
   const readoutModelFrame = getElementByIdSafe(doc, 'readout-model-frame');
+  const readoutModelLabel = getElementByIdSafe(doc, 'readout-model-label');
   const groupKbg = getElementByIdSafe(doc, 'group-kbg');
   const groupKmodel = getElementByIdSafe(doc, 'group-kmodel');
   const groupModelOffset = getElementByIdSafe(doc, 'group-model-offset');
+  const groupSubject = getElementByIdSafe(doc, 'group-subject');
+  const groupDirection = getElementByIdSafe(doc, 'group-direction');
+  const framesInput = getElementByIdSafe(doc, 'input-frames-per-step');
+  const subgroupFrames = getElementByIdSafe(doc, 'subgroup-frames-per-step');
+  const strideGuideOut = getElementByIdSafe(doc, 'output-stride-guide');
+  const subgroupStride = getElementByIdSafe(doc, 'subgroup-stride-guide');
 
   const kbgButtons = queryDataButtons(groupKbg, 'data-kbg');
   const kmodelButtons = queryDataButtons(groupKmodel, 'data-kmodel');
   const offsetButtons = queryDataButtons(groupModelOffset, 'data-offset');
+  const subjectButtons = queryDataButtons(groupSubject, 'data-subject');
+  const directionButtons = queryDataButtons(groupDirection, 'data-direction');
 
   /** 登録済みイベントリスナー（destroy で一括解除する） */
   const attachedListeners = [];
@@ -171,6 +203,43 @@ export function createApp(options = {}) {
     return target.closest(selector);
   }
 
+  // ---- 被写体（subject）まわりのヘルパー ----
+
+  /**
+   * 現在の被写体の1歩のコマ数を状態から読む（球では歩きの値を返すが描画で無視される）。
+   * @param {object} state 正規化済み状態
+   * @returns {number}
+   */
+  function framesPerStepOf(state) {
+    return state.subject.type === 'run'
+      ? state.subject.runFramesPerStep
+      : state.subject.walkFramesPerStep;
+  }
+
+  /**
+   * 足が滑らない引き量の目安（px/コマ・mm/コマ）を状態から計算する。
+   * px 側は clampPxPerFrame、mm 側は pxToMm（→ clampPxPerFrame）を通して
+   * mm/コマ入力と同じ上限にそろえる。向きは値に影響しない（符号は描画側の責務）。
+   * @param {object} state 正規化済み状態
+   * @returns {{ pxPerFrame: number, mmPerFrame: number }}
+   */
+  function computeStrideGuideValues(state) {
+    const stridePx =
+      state.subject.type === 'run' ? FIGURE_STRIDE_PX.run : FIGURE_STRIDE_PX.walk;
+    // チケットAの式：歩幅 ÷ 1歩のコマ数。球のときは呼ばれない。
+    const pxPerFrame = clampPxPerFrame(computeStridePxPerFrame(stridePx, framesPerStepOf(state)));
+    return { pxPerFrame, mmPerFrame: pxToMm(pxPerFrame) };
+  }
+
+  /**
+   * 要素の表示／非表示を hidden プロパティで切り替える（要素が無い環境では何もしない）。
+   * @param {object | null | undefined} el
+   * @param {boolean} hidden
+   */
+  function setHidden(el, hidden) {
+    if (el) el.hidden = !!hidden;
+  }
+
   // ---- 描画とフレーム表示 ----
 
   /**
@@ -200,6 +269,11 @@ export function createApp(options = {}) {
         mmPerFrame: metrics.mmPerFrame,
         pxPerFrame: metrics.pxPerFrame,
         screensPerSec: metrics.screensPerSec,
+        // 修正1 チケットD: 被写体・向き・1歩のコマ数を必ず渡す
+        // （向きを渡さないと renderer は旧既定の「左→右」に落ちる）
+        subject: state.subject.type,
+        direction: state.subject.direction,
+        framesPerStep: framesPerStepOf(state),
         showGrid: state.view.showGrid,
         showHud: state.view.showHud,
         width: CANVAS_WIDTH_PX,
@@ -267,6 +341,54 @@ export function createApp(options = {}) {
     }
   }
 
+  /**
+   * 被写体まわり（被写体ボタン・向きボタン・1歩のコマ数入力・引き量の目安・
+   * ヘッダーの被写体ラベル）を状態へ同期する。
+   * - 球のときは 1歩のコマ数入力と目安を隠す（入力は無効化もする）。
+   * - 1歩のコマ数の丸め・クランプは state（setWalk/RunFramesPerStep）に従う。
+   * - exclude に指定した要素は上書きしない（編集中カーソル保護）。
+   */
+  function syncSubjectUI(state, exclude) {
+    for (const btn of subjectButtons) {
+      const value = btn && btn.dataset ? btn.dataset.subject : undefined;
+      setAttr(btn, 'aria-pressed', value === state.subject.type ? 'true' : 'false');
+    }
+    for (const btn of directionButtons) {
+      const value = btn && btn.dataset ? btn.dataset.direction : undefined;
+      setAttr(btn, 'aria-pressed', value === state.subject.direction ? 'true' : 'false');
+    }
+
+    const type = state.subject.type;
+    const isFigure = type === 'walk' || type === 'run';
+
+    // 1歩のコマ数（球では隠す＋無効化）
+    setHidden(subgroupFrames, !isFigure);
+    if (framesInput) {
+      framesInput.disabled = !isFigure;
+      if (isFigure) {
+        const range = SUBJECT_FRAME_RANGES[type];
+        framesInput.min = String(range.min);
+        framesInput.max = String(range.max);
+        if (framesInput !== exclude) {
+          framesInput.value = String(framesPerStepOf(state));
+        }
+      }
+    }
+
+    // 足が滑らない引き量の目安（球では隠す。いまの引き量へは合わせない）
+    setHidden(subgroupStride, !isFigure);
+    if (isFigure) {
+      const guide = computeStrideGuideValues(state);
+      setText(
+        strideGuideOut,
+        `${formatMetric(guide.mmPerFrame, 2)} mm/コマ・${formatMetric(guide.pxPerFrame, 2)} px/コマ`,
+      );
+    }
+
+    // ヘッダーの被写体ラベル（球／人形）
+    setText(readoutModelLabel, isFigure ? '人形' : '球');
+  }
+
   /** 再生ボタンの aria-pressed とラベルを再生状態へ同期する */
   function syncPlayButton(playing) {
     setAttr(playBtn, 'aria-pressed', playing ? 'true' : 'false');
@@ -280,6 +402,7 @@ export function createApp(options = {}) {
     syncSpeedUI(metrics, null);
     syncKomaUI(state);
     syncOffsetUI(state, null);
+    syncSubjectUI(state, null);
     syncPlayButton(clock.getIsPlaying());
     renderOnce();
   }
@@ -291,6 +414,7 @@ export function createApp(options = {}) {
     syncSpeedUI(metrics, editingElement);
     syncKomaUI(state);
     syncOffsetUI(state, editingElement);
+    syncSubjectUI(state, editingElement);
     renderOnce();
   }
 
@@ -422,6 +546,51 @@ export function createApp(options = {}) {
     store.setModelOffset(value);
   }
 
+  // ---- 被写体・向き・1歩のコマ数 ----
+
+  /** 被写体ボタン（委譲）: store.setSubjectType → 通知で全 UI と描画が同期する */
+  function onSubjectGroupClick(event) {
+    const btn = findClosest(event, '[data-subject]');
+    if (!btn) return;
+    store.setSubjectType(btn.dataset ? btn.dataset.subject : undefined);
+  }
+
+  /** 向きボタン（委譲）: store.setDirection → 通知で全 UI と描画が同期する */
+  function onDirectionGroupClick(event) {
+    const btn = findClosest(event, '[data-direction]');
+    if (!btn) return;
+    store.setDirection(btn.dataset ? btn.dataset.direction : undefined);
+  }
+
+  /**
+   * 1歩のコマ数入力（input）: 有効値のみ store へ。種類ごとのセッターが
+   * 丸め（Math.trunc）と範囲クランプを担う。球では入力が無効なので何もしない。
+   * 編集中の自身の欄は上書きしない（blur で正規化表示になる）。
+   */
+  function onFramesInput() {
+    if (!framesInput || framesInput.disabled === true) return;
+    const type = store.getState().subject.type;
+    if (type !== 'walk' && type !== 'run') return;
+    const value = parseInputNumber(framesInput.value);
+    if (!Number.isFinite(value)) return;
+    withEditing(framesInput, () => {
+      if (type === 'run') {
+        store.setRunFramesPerStep(value);
+      } else {
+        store.setWalkFramesPerStep(value);
+      }
+    });
+  }
+
+  /** 1歩のコマ数欄の確定時（change / blur）: クランプ済みの正規化値へ整形する */
+  function onFramesCommit() {
+    if (!framesInput) return;
+    onFramesInput();
+    const type = store.getState().subject.type;
+    if (type !== 'walk' && type !== 'run') return;
+    framesInput.value = String(framesPerStepOf(store.getState()));
+  }
+
   // ---- キーボード補助 ----
 
   /**
@@ -455,6 +624,11 @@ export function createApp(options = {}) {
   bindEvent(offsetInput, 'change', onOffsetCommit);
   bindEvent(offsetInput, 'blur', onOffsetCommit);
   bindEvent(groupModelOffset, 'click', onOffsetGroupClick);
+  bindEvent(groupSubject, 'click', onSubjectGroupClick);
+  bindEvent(groupDirection, 'click', onDirectionGroupClick);
+  bindEvent(framesInput, 'input', onFramesInput);
+  bindEvent(framesInput, 'change', onFramesCommit);
+  bindEvent(framesInput, 'blur', onFramesCommit);
   bindEvent(doc, 'keydown', onDocKeyDown);
 
   const unsubscribeStore =

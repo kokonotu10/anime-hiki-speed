@@ -16,7 +16,7 @@ const html = fs.readFileSync(htmlPath, 'utf8');
 const css = fs.readFileSync(cssPath, 'utf8');
 
 const FALLBACK_CONSTANTS = Object.freeze({
-  ASSET_VERSION: '1.0',
+  ASSET_VERSION: '1.1',
   FPS: 24,
   FRAME_WIDTH_MM: 254,
   CANVAS_WIDTH_PX: 1920,

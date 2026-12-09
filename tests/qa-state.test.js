@@ -16,13 +16,13 @@ import {
   MAX_PX_PER_FRAME,
   MIN_MODEL_OFFSET,
   MAX_MODEL_OFFSET,
-} from '../js/constants.js?v=1.0';
+} from '../js/constants.js?v=1.1';
 
 import {
   mmToPx,
   pxToMm,
   computeSpeedMetricsFromMm,
-} from '../js/units.js?v=1.0';
+} from '../js/units.js?v=1.1';
 
 import {
   SCHEMA_VERSION,
@@ -32,7 +32,7 @@ import {
   serializeState,
   deserializeState,
   createStateStore,
-} from '../js/state.js?v=1.0';
+} from '../js/state.js?v=1.1';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '..');

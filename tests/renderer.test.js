@@ -6,7 +6,7 @@ import {
   CANVAS_HEIGHT_PX,
   SPHERE_RADIUS_PX,
   GROUND_Y_PX,
-} from '../js/constants.js?v=1.0';
+} from '../js/constants.js?v=1.1';
 
 import {
   GRID_MINOR_STEP_PX,
@@ -15,15 +15,15 @@ import {
   computeSphereRotationRad,
   renderFrame,
   createRenderer,
-} from '../js/renderer.js?v=1.0';
+} from '../js/renderer.js?v=1.1';
 
-import { computeModelFrame } from '../js/clock.js?v=1.0';
+import { computeModelFrame } from '../js/clock.js?v=1.1';
 import {
   FIGURE_STRIDE_PX,
   computeFigurePose,
   registerFigurePainter,
   resetFigurePainters,
-} from '../js/figure.js?v=1.0';
+} from '../js/figure.js?v=1.1';
 
 /**
  * Canvas 2D コンテキストのモック。呼ばれたメソッドとプロパティ代入をすべて記録する。

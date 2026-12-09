@@ -6,7 +6,7 @@
   <meta name="description" content="アニメーションの引き速度をコマ打ち・開始オフセットと合わせて手元で確認する、24fps 固定のローカル検証ツール（第1段階）。">
   <meta name="theme-color" content="#14181f">
   <title>アニメ引き速度検証ツール</title>
-  <link rel="stylesheet" href="./style.css?v=1.0">
+  <link rel="stylesheet" href="./style.css?v=1.1">
 </head>
 <body>
   <a class="skip-link" href="#app-main">本文へスキップ</a>
@@ -27,7 +27,7 @@
           <dd><span id="readout-bg-frame" class="readout-value">0</span><span class="readout-unit">コマ</span></dd>
         </div>
         <div class="readout-item">
-          <dt>球</dt>
+          <dt id="readout-model-label">球</dt>
           <dd><span id="readout-model-frame" class="readout-value">0</span><span class="readout-unit">コマ</span></dd>
         </div>
       </dl>
@@ -50,6 +50,44 @@
     <!-- 設定パネル群：第2〜4段階（カメラ設定・レイヤー切替・モデル切替・URL/JSON共有）のパネルを増やす場合は
          この control-grid の中に <section class="control-card"> を追加する -->
     <div class="control-grid">
+      <!-- 被写体・向き・歩幅：修正1 チケットD（単一状態ストアの subject へ結線） -->
+      <section class="control-card" aria-labelledby="heading-subject">
+        <h2 id="heading-subject">被写体・向き・歩幅</h2>
+        <p class="card-note">被写体（球・歩き・走り）と進む向きを選びます。歩き・走りでは 1歩のコマ数を変えられ、「足が滑らない引き量の目安」を表示します。</p>
+
+        <div class="subgroup">
+          <h3 class="subgroup-title">被写体</h3>
+          <div id="group-subject" class="koma-group" role="group" aria-label="被写体の切り替え">
+            <button type="button" data-subject="ball" aria-pressed="true">球</button>
+            <button type="button" data-subject="walk" aria-pressed="false">歩き</button>
+            <button type="button" data-subject="run" aria-pressed="false">走り</button>
+          </div>
+        </div>
+
+        <div class="subgroup">
+          <h3 class="subgroup-title">進む向き</h3>
+          <div id="group-direction" class="koma-group" role="group" aria-label="進む向きの切り替え">
+            <button type="button" data-direction="right-to-left" aria-pressed="true">右→左</button>
+            <button type="button" data-direction="left-to-right" aria-pressed="false">左→右</button>
+          </div>
+          <p class="spec-note">右→左 ＝ 被写体が画面の右から左へ進み、背景は左から右へ流れます（初期状態）。</p>
+        </div>
+
+        <div class="subgroup" id="subgroup-frames-per-step" hidden>
+          <h3 class="subgroup-title">1歩のコマ数</h3>
+          <div class="field">
+            <label for="input-frames-per-step">1歩にかかるコマ数（歩き 4〜24・走り 2〜12）</label>
+            <input id="input-frames-per-step" type="number" inputmode="numeric" min="4" max="24" step="1" value="12" disabled>
+          </div>
+        </div>
+
+        <div class="subgroup" id="subgroup-stride-guide" hidden>
+          <h3 class="subgroup-title">足が滑らない引き量の目安</h3>
+          <output id="output-stride-guide" for="input-frames-per-step" class="stat-output stride-guide">1.76 mm/コマ・13.33 px/コマ</output>
+          <p class="spec-note">1コマあたりの引き量 ＝ 画面上の1歩の歩幅 ÷ 1歩のコマ数（歩幅は 歩き約160px・走り約280px）。いまの引き量をこの値へ合わせると、足が地面に対して滑らずに見えます。現在の引き量は「引き速度・単位換算」で設定します（このツールは、合わせていないときの滑りを見比べるためのものです）。</p>
+        </div>
+      </section>
+
       <section class="control-card" aria-labelledby="heading-speed">
         <h2 id="heading-speed">引き速度・単位換算</h2>
         <p class="card-note">1コマあたりの引き量（mm・px）を設定すると、1秒間に画面幅の何倍進むかを「画面/秒」で表示します。</p>
@@ -76,7 +114,7 @@
 
       <section class="control-card" aria-labelledby="heading-koma">
         <h2 id="heading-koma">コマ打ち・開始オフセット</h2>
-        <p class="card-note">背景と球、それぞれの動きのコマ数と、球のスタート位置のずれを設定します。</p>
+        <p class="card-note">背景と被写体、それぞれの動きのコマ数と、被写体のスタート位置のずれを設定します。球にも人形にも効きます。</p>
 
         <div class="subgroup">
           <h3 class="subgroup-title">背景のコマ打ち</h3>
@@ -88,8 +126,8 @@
         </div>
 
         <div class="subgroup">
-          <h3 class="subgroup-title">球のコマ打ち</h3>
-          <div id="group-kmodel" class="koma-group" role="group" aria-label="球のコマ打ち">
+          <h3 class="subgroup-title">被写体のコマ打ち</h3>
+          <div id="group-kmodel" class="koma-group" role="group" aria-label="被写体のコマ打ち">
             <button type="button" data-kmodel="1" aria-pressed="true">1コマ</button>
             <button type="button" data-kmodel="2" aria-pressed="false">2コマ</button>
             <button type="button" data-kmodel="3" aria-pressed="false">3コマ</button>
@@ -97,7 +135,7 @@
         </div>
 
         <div class="subgroup">
-          <h3 class="subgroup-title">球の開始ずれ（オフセット）</h3>
+          <h3 class="subgroup-title">被写体の開始ずれ（オフセット）</h3>
           <div class="field">
             <label for="input-model-offset">開始オフセット（コマ数 0〜23）</label>
             <input id="input-model-offset" type="number" inputmode="numeric" min="0" max="23" step="1" value="0">
@@ -118,6 +156,6 @@
     </div>
   </footer>
 
-  <script type="module" src="./main.js?v=1.0"></script>
+  <script type="module" src="./main.js?v=1.1"></script>
 </body>
 </html>

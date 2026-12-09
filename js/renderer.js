@@ -19,13 +19,13 @@ import {
   CANVAS_HEIGHT_PX,
   SPHERE_RADIUS_PX,
   GROUND_Y_PX,
-} from './constants.js?v=1.0';
-import { formatMetric } from './units.js?v=1.0';
+} from './constants.js?v=1.1';
+import { formatMetric } from './units.js?v=1.1';
 import {
   computeFigurePose,
   getFigurePainter,
   DEFAULT_FRAMES_PER_STEP,
-} from './figure.js?v=1.0';
+} from './figure.js?v=1.1';
 
 /** 被写体の種類の有効値（js/state.js の VALID_SUBJECT_TYPES と同じ値） */
 const VALID_SUBJECTS = Object.freeze(['ball', 'walk', 'run']);

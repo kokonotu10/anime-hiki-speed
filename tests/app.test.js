@@ -4,16 +4,16 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { createApp } from '../main.js?v=1.0';
+import { createApp } from '../main.js?v=1.1';
 import {
   FRAME_DURATION_MS,
   CANVAS_WIDTH_PX,
   CANVAS_HEIGHT_PX,
   DEFAULT_MM_PER_FRAME,
   VALID_KOMA,
-} from '../js/constants.js?v=1.0';
-import { createVirtualClock } from '../js/clock.js?v=1.0';
-import { createStateStore } from '../js/state.js?v=1.0';
+} from '../js/constants.js?v=1.1';
+import { createVirtualClock } from '../js/clock.js?v=1.1';
+import { createStateStore } from '../js/state.js?v=1.1';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '..');
@@ -981,14 +981,14 @@ test('destroy は複数回呼んでも例外を投げず、未再生の状態で
 // 7. main.js のソース契約
 // ============================================================
 
-test('ソース契約: main.js は5モジュールを ?v=1.0 付き相対パスで import し createApp を export すること', () => {
+test('ソース契約: main.js は5モジュールを ?v=1.1 付き相対パスで import し createApp を export すること', () => {
   const source = fs.readFileSync(path.join(ROOT_DIR, 'main.js'), 'utf8');
   for (const modulePath of [
-    './js/constants.js?v=1.0',
-    './js/units.js?v=1.0',
-    './js/clock.js?v=1.0',
-    './js/state.js?v=1.0',
-    './js/renderer.js?v=1.0',
+    './js/constants.js?v=1.1',
+    './js/units.js?v=1.1',
+    './js/clock.js?v=1.1',
+    './js/state.js?v=1.1',
+    './js/renderer.js?v=1.1',
   ]) {
     assert.ok(source.includes(`'${modulePath}'`), `${modulePath} の import が見つかりません`);
   }

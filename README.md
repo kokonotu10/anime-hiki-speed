@@ -59,12 +59,12 @@ tests/           自動テスト（node:test）
 
 ### createApp API（main.js）
 
-ブラウザでは `index.html` が `./main.js?v=1.0` を読み込み、
+ブラウザでは `index.html` が `./main.js?v=1.1` を読み込み、
 `#stage-canvas` が存在するときだけ自動起動します。
 テストや組み込みでは `createApp(options)` を直接呼べます。
 
 ```js
-import { createApp } from './main.js?v=1.0';
+import { createApp } from './main.js?v=1.1';
 
 const app = createApp();
 // {
@@ -80,7 +80,7 @@ const app = createApp();
 
 `options` は `{ documentRef, windowRef, store, clock, renderer }` を差し替え可能で、
 省略時はブラウザの `document` / `window` と各モジュールの既定実装を使います。
-import はすべて相対パス＋キャッシュバスター `?v=1.0` で行います。
+import はすべて相対パス＋キャッシュバスター `?v=1.1` で行います。
 
 ## 開発上の決めごと
 

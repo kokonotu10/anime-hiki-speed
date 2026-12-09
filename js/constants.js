@@ -6,7 +6,7 @@
  */
 
 /** アセットのキャッシュバスター（URL の ?v= と揃える） */
-export const ASSET_VERSION = '1.0';
+export const ASSET_VERSION = '1.1';
 
 /** 作画・再生のフレームレート（fps 固定） */
 export const FPS = 24;
