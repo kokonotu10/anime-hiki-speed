@@ -132,102 +132,116 @@ function formatInt(value) {
 }
 
 /**
+ * ctx.save() してから fn を実行し、例外が出ても必ず ctx.restore() する。
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {() => void} fn
+ */
+function withSaved(ctx, fn) {
+  ctx.save();
+  try {
+    fn();
+  } finally {
+    ctx.restore();
+  }
+}
+
+/**
  * 背景（グラデーション・交互帯・縦横グリッド）を描く。
  */
 function drawBackground(ctx, width, height, bgDistancePx, showGrid) {
-  ctx.save();
-  const gradient = ctx.createLinearGradient(0, 0, 0, height);
-  gradient.addColorStop(0, COLORS.bgTop);
-  gradient.addColorStop(1, COLORS.bgBottom);
-  ctx.fillStyle = gradient;
-  ctx.fillRect(0, 0, width, height);
+  withSaved(ctx, () => {
+    const gradient = ctx.createLinearGradient(0, 0, 0, height);
+    gradient.addColorStop(0, COLORS.bgTop);
+    gradient.addColorStop(1, COLORS.bgBottom);
+    ctx.fillStyle = gradient;
+    ctx.fillRect(0, 0, width, height);
 
-  if (showGrid) {
-    // 主グリッド 2 本分を周期とした交互帯（ストロボ感を面でも見せる）
-    const bandPeriod = GRID_MAJOR_STEP_PX * 2;
-    const bandOffset = computeLoopOffset(bgDistancePx, bandPeriod);
-    ctx.fillStyle = COLORS.bandAlt;
-    for (let x = -bandOffset; x < width; x += bandPeriod) {
-      ctx.fillRect(x, 0, GRID_MAJOR_STEP_PX, GROUND_Y_PX);
-    }
+    if (showGrid) {
+      // 主グリッド 2 本分を周期とした交互帯（ストロボ感を面でも見せる）
+      const bandPeriod = GRID_MAJOR_STEP_PX * 2;
+      const bandOffset = computeLoopOffset(bgDistancePx, bandPeriod);
+      ctx.fillStyle = COLORS.bandAlt;
+      for (let x = -bandOffset; x < width; x += bandPeriod) {
+        ctx.fillRect(x, 0, GRID_MAJOR_STEP_PX, GROUND_Y_PX);
+      }
 
-    // 水平ガイド線（固定）
-    ctx.strokeStyle = COLORS.gridHorizontal;
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    for (let y = GRID_HORIZONTAL_STEP_PX; y < GROUND_Y_PX; y += GRID_HORIZONTAL_STEP_PX) {
-      ctx.moveTo(0, y + 0.5);
-      ctx.lineTo(width, y + 0.5);
-    }
-    ctx.stroke();
+      // 水平ガイド線（固定）
+      ctx.strokeStyle = COLORS.gridHorizontal;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      for (let y = GRID_HORIZONTAL_STEP_PX; y < GROUND_Y_PX; y += GRID_HORIZONTAL_STEP_PX) {
+        ctx.moveTo(0, y + 0.5);
+        ctx.lineTo(width, y + 0.5);
+      }
+      ctx.stroke();
 
-    // 細縦グリッド
-    const minorOffset = computeLoopOffset(bgDistancePx, GRID_MINOR_STEP_PX);
-    ctx.strokeStyle = COLORS.gridMinor;
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    for (let x = -minorOffset; x <= width; x += GRID_MINOR_STEP_PX) {
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x, GROUND_Y_PX);
-    }
-    ctx.stroke();
+      // 細縦グリッド
+      const minorOffset = computeLoopOffset(bgDistancePx, GRID_MINOR_STEP_PX);
+      ctx.strokeStyle = COLORS.gridMinor;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      for (let x = -minorOffset; x <= width; x += GRID_MINOR_STEP_PX) {
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, GROUND_Y_PX);
+      }
+      ctx.stroke();
 
-    // 主縦グリッド
-    const majorOffset = computeLoopOffset(bgDistancePx, GRID_MAJOR_STEP_PX);
-    ctx.strokeStyle = COLORS.gridMajor;
-    ctx.lineWidth = 4;
-    ctx.beginPath();
-    for (let x = -majorOffset; x <= width; x += GRID_MAJOR_STEP_PX) {
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x, GROUND_Y_PX);
+      // 主縦グリッド
+      const majorOffset = computeLoopOffset(bgDistancePx, GRID_MAJOR_STEP_PX);
+      ctx.strokeStyle = COLORS.gridMajor;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      for (let x = -majorOffset; x <= width; x += GRID_MAJOR_STEP_PX) {
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, GROUND_Y_PX);
+      }
+      ctx.stroke();
     }
-    ctx.stroke();
-  }
-  ctx.restore();
+  });
 }
 
 /**
  * 地面（塗り・地面ライン・接地ハッチ・マイルストーン線）を描く。
  */
 function drawGround(ctx, width, height, bgDistancePx, anchorX) {
-  ctx.save();
-  ctx.fillStyle = COLORS.groundFill;
-  ctx.fillRect(0, GROUND_Y_PX, width, Math.max(0, height - GROUND_Y_PX));
+  withSaved(ctx, () => {
+    ctx.fillStyle = COLORS.groundFill;
+    ctx.fillRect(0, GROUND_Y_PX, width, Math.max(0, height - GROUND_Y_PX));
 
-  // 接地ハッチ（地面直下の斜線・背景と同じ距離で流れる）
-  const hatchOffset = computeLoopOffset(bgDistancePx, GROUND_HATCH_STEP_PX);
-  const hatchDepth = 36;
-  ctx.strokeStyle = COLORS.groundHatch;
-  ctx.lineWidth = 3;
-  ctx.beginPath();
-  for (let x = -hatchOffset - hatchDepth; x <= width + hatchDepth; x += GROUND_HATCH_STEP_PX) {
-    ctx.moveTo(x, GROUND_Y_PX);
-    ctx.lineTo(x - hatchDepth, GROUND_Y_PX + hatchDepth);
-  }
-  ctx.stroke();
+    // 接地ハッチ（地面直下の斜線・背景と同じ距離で流れる）
+    const hatchOffset = computeLoopOffset(bgDistancePx, GROUND_HATCH_STEP_PX);
+    const hatchDepth = 36;
+    ctx.strokeStyle = COLORS.groundHatch;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    for (let x = -hatchOffset - hatchDepth; x <= width + hatchDepth; x += GROUND_HATCH_STEP_PX) {
+      ctx.moveTo(x, GROUND_Y_PX);
+      ctx.lineTo(x - hatchDepth, GROUND_Y_PX + hatchDepth);
+    }
+    ctx.stroke();
 
-  // マイルストーン線（球 1 回転分ごと・距離 0 で球の接地点に来るよう anchorX 基準）
-  const milestoneOffset = computeLoopOffset(bgDistancePx, GROUND_MILESTONE_STEP_PX);
-  const milestoneX0 = anchorX - milestoneOffset;
-  const milestoneStart =
-    milestoneX0 - Math.ceil(milestoneX0 / GROUND_MILESTONE_STEP_PX) * GROUND_MILESTONE_STEP_PX;
-  ctx.strokeStyle = COLORS.milestone;
-  ctx.lineWidth = 6;
-  ctx.beginPath();
-  for (let x = milestoneStart; x <= width; x += GROUND_MILESTONE_STEP_PX) {
-    ctx.moveTo(x, GROUND_Y_PX - 28);
-    ctx.lineTo(x, GROUND_Y_PX + 72);
-  }
-  ctx.stroke();
+    // マイルストーン線（球 1 回転分ごと・距離 0 で球の接地点に来るよう anchorX 基準）
+    const milestoneOffset = computeLoopOffset(bgDistancePx, GROUND_MILESTONE_STEP_PX);
+    const milestoneX0 = anchorX - milestoneOffset;
+    const milestoneStart =
+      milestoneX0 - Math.ceil(milestoneX0 / GROUND_MILESTONE_STEP_PX) * GROUND_MILESTONE_STEP_PX;
+    ctx.strokeStyle = COLORS.milestone;
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    for (let x = milestoneStart; x <= width; x += GROUND_MILESTONE_STEP_PX) {
+      ctx.moveTo(x, GROUND_Y_PX - 28);
+      ctx.lineTo(x, GROUND_Y_PX + 72);
+    }
+    ctx.stroke();
 
-  // 地面ライン
-  ctx.strokeStyle = COLORS.groundLine;
-  ctx.lineWidth = 4;
-  ctx.beginPath();
-  ctx.moveTo(0, GROUND_Y_PX);
-  ctx.lineTo(width, GROUND_Y_PX);
-  ctx.stroke();
-  ctx.restore();
+    // 地面ライン
+    ctx.strokeStyle = COLORS.groundLine;
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(0, GROUND_Y_PX);
+    ctx.lineTo(width, GROUND_Y_PX);
+    ctx.stroke();
+  });
 }
 
 /**
@@ -235,92 +249,92 @@ function drawGround(ctx, width, height, bgDistancePx, anchorX) {
  */
 function drawSphere(ctx, cx, cy, radius, angleRad) {
   // 接地影（固定）
-  ctx.save();
-  ctx.fillStyle = COLORS.shadow;
-  ctx.beginPath();
-  ctx.ellipse(cx, GROUND_Y_PX - 4, radius * 0.95, radius * 0.14, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.restore();
+  withSaved(ctx, () => {
+    ctx.fillStyle = COLORS.shadow;
+    ctx.beginPath();
+    ctx.ellipse(cx, GROUND_Y_PX - 4, radius * 0.95, radius * 0.14, 0, 0, Math.PI * 2);
+    ctx.fill();
+  });
 
   // 回転する模様（円クリップ内）
-  ctx.save();
-  ctx.beginPath();
-  ctx.arc(cx, cy, radius, 0, Math.PI * 2);
-  ctx.clip();
-  ctx.translate(cx, cy);
-  ctx.rotate(angleRad);
-
-  ctx.fillStyle = COLORS.sphereLight;
-  ctx.fillRect(-radius, -radius, radius * 2, radius * 2);
-
-  // 交互セクター（ビーチボール調）
-  const sectorAngle = (Math.PI * 2) / SPHERE_SECTOR_COUNT;
-  ctx.fillStyle = COLORS.sphereDark;
-  for (let i = 0; i < SPHERE_SECTOR_COUNT; i += 2) {
+  withSaved(ctx, () => {
     ctx.beginPath();
-    ctx.moveTo(0, 0);
-    ctx.arc(0, 0, radius + 2, i * sectorAngle, (i + 1) * sectorAngle);
-    ctx.closePath();
+    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+    ctx.clip();
+    ctx.translate(cx, cy);
+    ctx.rotate(angleRad);
+
+    ctx.fillStyle = COLORS.sphereLight;
+    ctx.fillRect(-radius, -radius, radius * 2, radius * 2);
+
+    // 交互セクター（ビーチボール調）
+    const sectorAngle = (Math.PI * 2) / SPHERE_SECTOR_COUNT;
+    ctx.fillStyle = COLORS.sphereDark;
+    for (let i = 0; i < SPHERE_SECTOR_COUNT; i += 2) {
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.arc(0, 0, radius + 2, i * sectorAngle, (i + 1) * sectorAngle);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // 赤道帯・子午線帯
+    const bandWidth = radius * 0.16;
+    ctx.fillStyle = COLORS.sphereBand;
+    ctx.fillRect(-radius - 2, -bandWidth / 2, radius * 2 + 4, bandWidth);
+    ctx.fillRect(-bandWidth / 2, -radius - 2, bandWidth, radius * 2 + 4);
+
+    // アクセントマーカー（1 か所だけ・角度 0 で真下＝接地点側。マイルストーン通過と同期する）
+    ctx.fillStyle = COLORS.sphereAccent;
+    ctx.strokeStyle = COLORS.sphereOutline;
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(0, radius * 0.66, radius * 0.2, 0, Math.PI * 2);
     ctx.fill();
-  }
-
-  // 赤道帯・子午線帯
-  const bandWidth = radius * 0.16;
-  ctx.fillStyle = COLORS.sphereBand;
-  ctx.fillRect(-radius - 2, -bandWidth / 2, radius * 2 + 4, bandWidth);
-  ctx.fillRect(-bandWidth / 2, -radius - 2, bandWidth, radius * 2 + 4);
-
-  // アクセントマーカー（1 か所だけ・角度 0 で真下＝接地点側。マイルストーン通過と同期する）
-  ctx.fillStyle = COLORS.sphereAccent;
-  ctx.strokeStyle = COLORS.sphereOutline;
-  ctx.lineWidth = 4;
-  ctx.beginPath();
-  ctx.arc(0, radius * 0.66, radius * 0.2, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
-  ctx.restore();
+    ctx.stroke();
+  });
 
   // 立体シェーディング（左上光源・回転しない）
-  ctx.save();
-  ctx.beginPath();
-  ctx.arc(cx, cy, radius, 0, Math.PI * 2);
-  ctx.clip();
-  const shade = ctx.createRadialGradient(
-    cx - radius * 0.35,
-    cy - radius * 0.4,
-    radius * 0.1,
-    cx,
-    cy,
-    radius * 1.05,
-  );
-  shade.addColorStop(0, 'rgba(255, 255, 255, 0.0)');
-  shade.addColorStop(0.6, 'rgba(0, 0, 0, 0.08)');
-  shade.addColorStop(1, 'rgba(0, 0, 0, 0.55)');
-  ctx.fillStyle = shade;
-  ctx.fillRect(cx - radius, cy - radius, radius * 2, radius * 2);
+  withSaved(ctx, () => {
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+    ctx.clip();
+    const shade = ctx.createRadialGradient(
+      cx - radius * 0.35,
+      cy - radius * 0.4,
+      radius * 0.1,
+      cx,
+      cy,
+      radius * 1.05,
+    );
+    shade.addColorStop(0, 'rgba(255, 255, 255, 0.0)');
+    shade.addColorStop(0.6, 'rgba(0, 0, 0, 0.08)');
+    shade.addColorStop(1, 'rgba(0, 0, 0, 0.55)');
+    ctx.fillStyle = shade;
+    ctx.fillRect(cx - radius, cy - radius, radius * 2, radius * 2);
 
-  const highlight = ctx.createRadialGradient(
-    cx - radius * 0.4,
-    cy - radius * 0.45,
-    0,
-    cx - radius * 0.4,
-    cy - radius * 0.45,
-    radius * 0.45,
-  );
-  highlight.addColorStop(0, 'rgba(255, 255, 255, 0.65)');
-  highlight.addColorStop(1, 'rgba(255, 255, 255, 0)');
-  ctx.fillStyle = highlight;
-  ctx.fillRect(cx - radius, cy - radius, radius * 2, radius * 2);
-  ctx.restore();
+    const highlight = ctx.createRadialGradient(
+      cx - radius * 0.4,
+      cy - radius * 0.45,
+      0,
+      cx - radius * 0.4,
+      cy - radius * 0.45,
+      radius * 0.45,
+    );
+    highlight.addColorStop(0, 'rgba(255, 255, 255, 0.65)');
+    highlight.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    ctx.fillStyle = highlight;
+    ctx.fillRect(cx - radius, cy - radius, radius * 2, radius * 2);
+  });
 
   // 輪郭線
-  ctx.save();
-  ctx.strokeStyle = COLORS.sphereOutline;
-  ctx.lineWidth = 4;
-  ctx.beginPath();
-  ctx.arc(cx, cy, radius, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.restore();
+  withSaved(ctx, () => {
+    ctx.strokeStyle = COLORS.sphereOutline;
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+    ctx.stroke();
+  });
 }
 
 /**
@@ -360,39 +374,39 @@ function drawHud(ctx, p) {
   const labelWidth = 80;
   const font = '600 24px system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Noto Sans JP", sans-serif';
 
-  ctx.save();
-  ctx.font = font;
-  ctx.textBaseline = 'middle';
-  ctx.textAlign = 'left';
+  withSaved(ctx, () => {
+    ctx.font = font;
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'left';
 
-  let valueWidth = 0;
-  for (const [, value] of rows) {
-    const metrics = ctx.measureText(value);
-    const w = metrics && isFiniteNumber(metrics.width) ? metrics.width : value.length * 14;
-    valueWidth = Math.max(valueWidth, w);
-  }
-  const statusText = p.isPlaying ? '▶ 再生中' : '❚❚ 停止中';
-  const boxWidth = padding * 2 + labelWidth + valueWidth;
-  const boxHeight = padding * 2 + lineHeight * (rows.length + 1);
+    let valueWidth = 0;
+    for (const [, value] of rows) {
+      const metrics = ctx.measureText(value);
+      const w = metrics && isFiniteNumber(metrics.width) ? metrics.width : value.length * 14;
+      valueWidth = Math.max(valueWidth, w);
+    }
+    const statusText = p.isPlaying ? '▶ 再生中' : '❚❚ 停止中';
+    const boxWidth = padding * 2 + labelWidth + valueWidth;
+    const boxHeight = padding * 2 + lineHeight * (rows.length + 1);
 
-  ctx.fillStyle = COLORS.hudBg;
-  roundedRectPath(ctx, x, y, boxWidth, boxHeight, 12);
-  ctx.fill();
-  ctx.strokeStyle = COLORS.hudBorder;
-  ctx.lineWidth = 2;
-  ctx.stroke();
+    ctx.fillStyle = COLORS.hudBg;
+    roundedRectPath(ctx, x, y, boxWidth, boxHeight, 12);
+    ctx.fill();
+    ctx.strokeStyle = COLORS.hudBorder;
+    ctx.lineWidth = 2;
+    ctx.stroke();
 
-  let rowY = y + padding + lineHeight / 2;
-  ctx.fillStyle = p.isPlaying ? COLORS.hudPlay : COLORS.hudPause;
-  ctx.fillText(`${statusText}  frame#${formatInt(p.frame)}`, x + padding, rowY);
-  for (const [label, value] of rows) {
-    rowY += lineHeight;
-    ctx.fillStyle = COLORS.hudLabel;
-    ctx.fillText(label, x + padding, rowY);
-    ctx.fillStyle = COLORS.hudValue;
-    ctx.fillText(value, x + padding + labelWidth, rowY);
-  }
-  ctx.restore();
+    let rowY = y + padding + lineHeight / 2;
+    ctx.fillStyle = p.isPlaying ? COLORS.hudPlay : COLORS.hudPause;
+    ctx.fillText(`${statusText}  frame#${formatInt(p.frame)}`, x + padding, rowY);
+    for (const [label, value] of rows) {
+      rowY += lineHeight;
+      ctx.fillStyle = COLORS.hudLabel;
+      ctx.fillText(label, x + padding, rowY);
+      ctx.fillStyle = COLORS.hudValue;
+      ctx.fillText(value, x + padding + labelWidth, rowY);
+    }
+  });
 }
 
 /**

@@ -20,10 +20,19 @@ import {
 /**
  * Canvas 2D コンテキストのモック。呼ばれたメソッドとプロパティ代入をすべて記録する。
  */
-function createMockContext() {
+function createMockContext({ failOn = null, failAt = 0 } = {}) {
   const calls = [];
-  const record = (name) => (...args) => {
+  const seen = {};
+  // failOn の failAt 回目の呼び出しで例外を投げる（例外安全テスト用）
+  const track = (name, args) => {
     calls.push({ name, args });
+    seen[name] = (seen[name] ?? 0) + 1;
+    if (name === failOn && seen[name] === failAt) {
+      throw new Error(`injected failure: ${name} #${failAt}`);
+    }
+  };
+  const record = (name) => (...args) => {
+    track(name, args);
   };
   const gradient = () => {
     const g = { stops: [] };
@@ -38,15 +47,15 @@ function createMockContext() {
   const ctx = { calls };
   for (const m of methods) ctx[m] = record(m);
   ctx.createLinearGradient = (...args) => {
-    calls.push({ name: 'createLinearGradient', args });
+    track('createLinearGradient', args);
     return gradient();
   };
   ctx.createRadialGradient = (...args) => {
-    calls.push({ name: 'createRadialGradient', args });
+    track('createRadialGradient', args);
     return gradient();
   };
   ctx.measureText = (text) => {
-    calls.push({ name: 'measureText', args: [text] });
+    track('measureText', [text]);
     return { width: String(text).length * 12 };
   };
   return ctx;
@@ -342,4 +351,88 @@ test('createRenderer: getContext が null でも render は安全', () => {
   const renderer = createRenderer({ width: 1920, height: 1080, getContext: () => null });
   assert.equal(renderer.getContext(), null);
   assert.equal(renderer.render({}), null);
+});
+
+// ---------------------------------------------------------------------------
+// 例外安全（描画途中で例外が出ても save/restore が釣り合う）
+// ---------------------------------------------------------------------------
+
+const FULL_PARAMS = Object.freeze({
+  frame: 12, bgFrame: 12, modelFrame: 9, mmPerFrame: 5, pxPerFrame: 37.8, screensPerSec: 0.47,
+  kbg: 2, kmodel: 3, modelOffset: 1, isPlaying: true,
+});
+
+/** 描画中の save/restore の深度を検証する（負にならず、最後に 0） */
+function assertBalanced(ctx, label) {
+  assert.equal(count(ctx, 'save'), count(ctx, 'restore'), `${label}: save/restore 不一致`);
+  let depth = 0;
+  for (const c of ctx.calls) {
+    if (c.name === 'save') depth += 1;
+    if (c.name === 'restore') depth -= 1;
+    assert.ok(depth >= 0, `${label}: restore が save を上回った`);
+  }
+  assert.equal(depth, 0, `${label}: 深度が 0 に戻らない`);
+}
+
+/** failOn の failAt 回目で例外を注入して描画する。例外は renderFrame の外へ伝わる */
+function renderWithFailure(failOn, failAt) {
+  const ctx = createMockContext({ failOn, failAt });
+  assert.throws(
+    () => renderFrame(ctx, FULL_PARAMS),
+    { message: `injected failure: ${failOn} #${failAt}` },
+    `${failOn} #${failAt} の例外が伝わらない`,
+  );
+  return ctx;
+}
+
+/** 正常描画での各メソッドの呼び出し回数 */
+function baselineCallCounts() {
+  const ctx = createMockContext();
+  renderFrame(ctx, FULL_PARAMS);
+  const counts = {};
+  for (const c of ctx.calls) counts[c.name] = (counts[c.name] ?? 0) + 1;
+  return counts;
+}
+
+test('例外安全: 品質リード指摘の各箇所で例外が出ても save/restore が釣り合う', () => {
+  const counts = baselineCallCounts();
+  const cases = [
+    ['createLinearGradient', 1], // drawBackground
+    ['fillRect', 1], // drawBackground
+    ['stroke', 4], // drawGround（ハッチ）
+    ['stroke', 6], // drawGround（地面ライン）
+    ['ellipse', 1], // drawSphere 接地影
+    ['rotate', 1], // drawSphere 回転模様
+    ['createRadialGradient', 1], // drawSphere シェーディング
+    ['stroke', counts.stroke - 1], // drawSphere 輪郭
+    ['measureText', 1], // drawHud
+    ['fillText', 1], // drawHud
+    ['fillText', counts.fillText], // drawHud 最後の行
+  ];
+  for (const [name, n] of cases) {
+    assert.ok(n >= 1 && n <= counts[name], `${name} #${n} は正常描画で呼ばれる範囲`);
+    assertBalanced(renderWithFailure(name, n), `${name} #${n}`);
+  }
+});
+
+test('例外安全: 全メソッド・全呼び出し回数の総当たりで save/restore が釣り合う', () => {
+  const counts = baselineCallCounts();
+  let injected = 0;
+  for (const [name, total] of Object.entries(counts)) {
+    // save / restore 自体の失敗はスタック操作が起きないので対象外
+    if (name === 'save' || name === 'restore') continue;
+    for (let n = 1; n <= total; n += 1) {
+      assertBalanced(renderWithFailure(name, n), `${name} #${n}`);
+      injected += 1;
+    }
+  }
+  assert.ok(injected > 100, `注入回数が少なすぎる: ${injected}`);
+});
+
+test('例外安全: 例外の後も同じ ctx で正常に描画できる（状態リークなし）', () => {
+  const ctx = createMockContext({ failOn: 'rotate', failAt: 1 });
+  assert.throws(() => renderFrame(ctx, FULL_PARAMS));
+  const summary = renderFrame(ctx, FULL_PARAMS);
+  assert.equal(summary.sphereAngleRad, computeSphereRotationRad(9, 37.8));
+  assertBalanced(ctx, '2 回目の描画後');
 });
